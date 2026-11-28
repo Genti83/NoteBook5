@@ -1240,8 +1240,9 @@ export function Notepad() {
       return { ...gd, rows: restoredRows };
     });
   };
-  const viewGistContent = async (gistIdOverride?: string, openModal = true) => {
+  const viewGistContent = async (gistIdOverride?: string, openModal = true, tokenOverride?: string) => {
     const gId = gistIdOverride || gistId || localStorage.getItem('grid_notepad_gist_id');
+    const activeToken = (tokenOverride || gistToken || localStorage.getItem('grid_notepad_gist_token') || '').trim();
     if (!gId) {
       showToast(t("Nuk ka Gist ID. Ruani një herë dokumentet fillimisht.", "No Gist ID. Save documents first."));
       return;
@@ -1249,8 +1250,8 @@ export function Notepad() {
     showToast(t("Duke hapur dokumentin Gist...", "Opening Gist document..."));
     try {
       const res = await fetch(`https://api.github.com/gists/${gId}`, {
-        headers: gistToken ? {
-          'Authorization': `token ${gistToken}`,
+        headers: activeToken ? {
+          'Authorization': `token ${activeToken}`,
           'Accept': 'application/vnd.github.v3+json'
         } : undefined
       });
@@ -1291,7 +1292,6 @@ export function Notepad() {
     }
   };
   // Remaining states and handlers from full app scope
-  const [isOnlineAiThinking, setIsOnlineAiThinking] = React.useState<boolean>(false);
   const [onlineDashboardTab, setOnlineDashboardTab] = React.useState<'lists' | 'labels' | 'notes' | 'secrets' | 'trash'>('lists');
   const [onlineSelectedLabel, setOnlineSelectedLabel] = React.useState<string | null>(null);
   const [onlineNewLabelName, setOnlineNewLabelName] = React.useState<string>('');
@@ -1515,8 +1515,6 @@ export function Notepad() {
   const [secretSearchQuery, setSecretSearchQuery] = React.useState<string>('');
   const [passwordModal, setPasswordModal] = React.useState<any>({ isOpen: false, action: null, type: 'verify' });
   const [passwordInput, setPasswordInput] = React.useState<string>('');
-  const [aiAutopilot, setAiAutopilot] = React.useState<boolean>(() => localStorage.getItem('grid_ai_autopilot') === 'true');
-  const [isAiAutopilotRunning, setIsAiAutopilotRunning] = React.useState<boolean>(false);
   const [githubUser, setGithubUser] = React.useState<any>(() => {
     try {
       const saved = localStorage.getItem('grid_notepad_github_user');
@@ -1537,15 +1535,20 @@ export function Notepad() {
     setSelectedTrashIds([]);
     setSelectedTrashPreview(null);
     setIsOnlineEditing(false);
-    if (gistId || localStorage.getItem('grid_notepad_gist_id')) {
-      await viewGistContent(undefined, false);
-    } else {
-      const currDocs = latestDocsRef.current.length > 0 ? latestDocsRef.current : documents;
-      setOnlineBlueText(latestBlueTextRef.current);
-      setOnlineSecretList(latestSecretListRef.current);
-      setOnlineCustomLabels(mergeAllLabels(latestCustomLabelsRef.current, [], currDocs));
-      setOnlineTrashItems(latestTrashItemsRef.current);
-      setOnlineNotesColor(latestNotesColorRef.current);
+    const activeToken = (gistToken || localStorage.getItem('grid_notepad_gist_token') || '').trim();
+    const activeGId = (gistId || localStorage.getItem('grid_notepad_gist_id') || '').trim();
+    if (!activeToken) {
+      setGistViewerContent(null);
+      gistViewerContentRef.current = null;
+      setOnlineBlueText('');
+      setOnlineSecretList([]);
+      setOnlineCustomLabels([]);
+      setOnlineTrashItems([]);
+      setOnlineNotesColor('default');
+      return;
+    }
+    if (activeGId) {
+      await viewGistContent(activeGId, false, activeToken);
     }
   };
   const buildGistMarkdownSummary = (
@@ -1557,7 +1560,7 @@ export function Notepad() {
     pads: PadNote[] = latestPadNotesRef.current
   ): string => {
     const lines: string[] = [];
-    lines.push(`# NoteBook3 — Manual & Cloud Backup`);
+    lines.push(`# NoteBook 3 — Manual & Cloud Backup`);
     lines.push(`> Përditësuar: ${new Date().toISOString()} • Lista: ${docsToBackup.length} • Etiketa: ${labels.length} • Pad: ${pads.length} • Sekrete: ${secrets.length} • Kosh: ${trashList.length}`);
     lines.push('');
     lines.push(`## Etiketat (${labels.length})`);
@@ -1570,7 +1573,7 @@ export function Notepad() {
       });
     }
     lines.push('');
-    lines.push(`## Listat e Notebook (${docsToBackup.length})`);
+    lines.push(`## Listat e NoteBook 3 (${docsToBackup.length})`);
     docsToBackup.forEach((d, idx) => {
       const tagsStr = Array.isArray(d.tags) && d.tags.length > 0 ? ` [${d.tags.map(tg => `#${tg}`).join(' ')}]` : '';
       lines.push(`### ${idx + 1}. ${d.title || 'I paemërtuar'}${tagsStr}`);
@@ -1720,7 +1723,7 @@ export function Notepad() {
                 'Content-Type': 'application/json'
              },
              body: JSON.stringify({
-                description: 'NoteBook3 Private Cloud Backup (Lists, Colors, Labels, Secrets & Trash)',
+                description: 'NoteBook 3 Private Cloud Backup (Lists, Colors, Labels, Secrets & Trash)',
                 public: false,
                 files: {
                    'grid_notepad_backup.json': { content },
@@ -1732,6 +1735,7 @@ export function Notepad() {
           const data = await res.json();
           setGistId(data.id);
           setGistViewerContent(content);
+          gistViewerContentRef.current = content;
           localStorage.setItem('grid_notepad_gist_id', data.id);
           saveGistIdForUser(githubUser?.login, data.id);
           localStorage.setItem('grid_notepad_gist_token', token);
@@ -5080,7 +5084,7 @@ const handleSaveLabelModal = () => {
           let activeApiKey = (userGeminiKey || localStorage.getItem('grid_notepad_gemini_key') || '').trim();
           if (activeApiKey) {
              appendDebugLog(`🔄 [AI Gemini REST Direct] Po përdoret çelësi API: ${activeApiKey.slice(0, 6)}...`);
-             const systemInstruction = `Ti je një asistent AI për një aplikacion Bllok/Notepad, i jepur pas analizës inteligjente, matematikës, llogaritjeve, etiketave, gjenerimit të raporteve PDF dhe përmbledhjeve të çdo lloji. Përdoruesi po të jep akses të plotë tek TË GJITHA DOKUMENTAT, shënimet sekrete dhe etiketat në PLATFORMË.
+             const systemInstruction = `Ti je një asistent AI për aplikacionin NoteBook 3, i jepur pas analizës inteligjente, matematikës, llogaritjeve, etiketave, gjenerimit të raporteve PDF dhe përmbledhjeve të çdo lloji. Përdoruesi po të jep akses të plotë tek TË GJITHA DOKUMENTAT, shënimet sekrete dhe etiketat në PLATFORMË.
 Këtu janë të dhënat e dokumenteve aktualë në formatin JSON:
 ${JSON.stringify(docsForAi).slice(0, 110000)}
 Shënimet Sekrete të përdoruesit: ${String(blueText || 'Ska shënime').slice(0, 8000)}
@@ -5679,10 +5683,10 @@ Kthe VETËM JSON të vlefshëm pa koodblock markdown!`;
       const printableWidth = pageWidth - margin * 2;
       let y = 16;
 
-      const reportTitle = cleanPdfText(report?.title || `Raport Analitik AI - ${title || 'Notebook'}`) || 'Raport Analitik AI';
+      const reportTitle = cleanPdfText(report?.title || `Raport Analitik AI - ${title || 'NoteBook 3'}`) || 'Raport Analitik AI';
       const reportSubtitle = cleanPdfText(report?.subtitle || 'Analizë, Llogaritje & Arkivë e Detajuar nga AI Assistant');
       const dateStr = format(new Date(), 'dd.MM.yyyy HH:mm');
-      const activeAccount = cleanPdfText(email || localStorage.getItem('grid_notepad_saved_email') || 'Notebook');
+      const activeAccount = cleanPdfText(email || localStorage.getItem('grid_notepad_saved_email') || 'NoteBook 3');
 
       // Header Banner
       pdfDoc.setFillColor(15, 23, 42);
@@ -5927,7 +5931,7 @@ Kthe VETËM JSON të vlefshëm pa koodblock markdown!`;
         pdfDoc.setFontSize(8);
         pdfDoc.setFont('helvetica', 'normal');
         pdfDoc.setTextColor(148, 163, 184);
-        pdfDoc.text(`${t('Faqja', 'Page')} ${p} / ${pageCount} - Notebook AI PDF`, pageWidth - margin, pageHeight - 7, { align: 'right' });
+        pdfDoc.text(`${t('Faqja', 'Page')} ${p} / ${pageCount} - NoteBook 3 AI PDF`, pageWidth - margin, pageHeight - 7, { align: 'right' });
       }
 
       const safeFileBase = cleanPdfText(report?.title || title || t('Raport_AI', 'AI_Report'))
@@ -5953,7 +5957,7 @@ const exportChatResponseToPdf = async () => {
        return;
     }
     await generateAiDetailedPdf({
-       title: `${t('Plani dhe Raporti AI', 'AI Plan & Report')} - ${title || 'Notebook'}`,
+       title: `${t('Plani dhe Raporti AI', 'AI Plan & Report')} - ${title || 'NoteBook 3'}`,
        subtitle: t('Raport i Gjeneruar nga AI Assistant', 'Report Generated by AI Assistant'),
        summary: aiChatResponse,
        sections: []
@@ -6335,7 +6339,7 @@ const exportChatResponseToPdf = async () => {
      } else if (navigator.onLine) {
         await syncWithGoogleCloud(nextDocs, true, nextBlue, nextSecrets, nextLabels, getPendingDeletes(), latestNotesColorRef.current, nextTrash);
      }
-     showToast(t(`♻️ "${item.title}" u rikthye në Notebook dhe u përditësua online!`, `♻️ "${item.title}" restored to Notebook and synced online!`));
+     showToast(t(`♻️ "${item.title}" u rikthye në NoteBook 3 dhe u përditësua online!`, `♻️ "${item.title}" restored to NoteBook 3 and synced online!`));
   };
   const handleUnifiedRestoreAll = async () => {
       showToast(t("Duke nisur rikuperimin e plotë (Restore All)...", "Starting full restore (Restore All)..."));
@@ -7647,18 +7651,27 @@ const exportChatResponseToPdf = async () => {
               setGistId(activeGistId);
               localStorage.setItem('grid_notepad_gist_id', activeGistId);
               saveGistIdForUser(ghUser.login, activeGistId);
+              await viewGistContent(activeGistId, false, cleanToken);
           } else {
               const docsToPush = latestDocsRef.current.length > 0 ? latestDocsRef.current : documents;
-              await saveToGist(
+              const pushedLabels = mergeAllLabels(latestCustomLabelsRef.current, [], docsToPush);
+              const pushedOk = await saveToGist(
                   docsToPush,
                   true,
                   latestBlueTextRef.current,
                   latestSecretListRef.current,
-                  mergeAllLabels(latestCustomLabelsRef.current, [], docsToPush),
+                  pushedLabels,
                   latestNotesColorRef.current,
                   latestTextColorModeRef.current,
                   latestTrashItemsRef.current
               );
+              if (pushedOk) {
+                  setOnlineBlueText(latestBlueTextRef.current);
+                  setOnlineSecretList(latestSecretListRef.current);
+                  setOnlineCustomLabels(pushedLabels);
+                  setOnlineTrashItems(latestTrashItemsRef.current);
+                  setOnlineNotesColor(latestNotesColorRef.current);
+              }
           }
           showToast(t(`✓ U lidh me GitHub Gist privat (@${ghUser.login})!`, `✓ Connected to private GitHub Gist (@${ghUser.login})!`));
           return true;
@@ -8060,7 +8073,7 @@ const exportChatResponseToPdf = async () => {
       saveCalendarEventsList(updatedEvents);
       setShowCalendarModal(false);
       openDocument(newDoc);
-      showToast(t('✓ Shënimi i takimit u krijua në NoteBook3!', '✓ Meeting note created in NoteBook3!'));
+      showToast(t('✓ Shënimi i takimit u krijua në NoteBook 3!', '✓ Meeting note created in NoteBook 3!'));
   };
   const handleClearCompletedCalendarEvents = () => {
       const doneCount = calendarEvents.filter((ev) => ev.completed).length;
@@ -8218,14 +8231,14 @@ const exportChatResponseToPdf = async () => {
                   setNotifPermState('granted');
                   saveCalendarSettingsObj({ ...calendarSettings, notificationsEnabled: true });
                   nb3.showLocalNotification?.(
-                      t('🔔 NoteBook3 · Njoftimet Aktive', '🔔 NoteBook3 · Notifications Active'),
+                      t('🔔 NoteBook 3 · Njoftimet Aktive', '🔔 NoteBook 3 · Notifications Active'),
                       t('Leja e njoftimeve të sistemit u aktivizua me sukses!', 'System notification permission is now active!')
                   );
                   void playCalendarAlarmTone('chime');
                   showToast(t('✓ Leja e njoftimeve të sistemit u aktivizua me sukses!', '✓ System notification permission enabled!'));
               } else {
                   setNotifPermState('denied');
-                  showToast(t('Leja u refuzua. Aktivizojeni te Cilësimet > Aplikacionet > NoteBook3 > Njoftimet.', 'Permission denied. Enable it in Settings > Apps > NoteBook3 > Notifications.'));
+                  showToast(t('Leja u refuzua. Aktivizojeni te Cilësimet > Aplikacionet > NoteBook 3 > Njoftimet.', 'Permission denied. Enable it in Settings > Apps > NoteBook 3 > Notifications.'));
               }
               return;
           } catch {
@@ -8239,7 +8252,7 @@ const exportChatResponseToPdf = async () => {
           setNotifPermState('unsupported');
           saveCalendarSettingsObj({ ...calendarSettings, notificationsEnabled: true });
           void playCalendarAlarmTone('chime');
-          showToast(t('🔔 Alarmet me zë dhe vibrim brenda NoteBook3 janë aktive!', '🔔 In-app sound & vibration alarms are active!'));
+          showToast(t('🔔 Alarmet me zë dhe vibrim brenda NoteBook 3 janë aktive!', '🔔 In-app sound & vibration alarms are active!'));
           return;
       }
       try {
@@ -8249,7 +8262,7 @@ const exportChatResponseToPdf = async () => {
           if (perm === 'granted') {
               saveCalendarSettingsObj({ ...calendarSettings, notificationsEnabled: true });
               try {
-                  new Notification(t('🔔 NoteBook3 · Njoftimet Aktive', '🔔 NoteBook3 · Notifications Active'), {
+                  new Notification(t('🔔 NoteBook 3 · Njoftimet Aktive', '🔔 NoteBook 3 · Notifications Active'), {
                       body: t('Njoftimet dhe zilet e Kalendarit janë gati!', 'Calendar notifications and alarms are ready!'),
                   });
               } catch {}
@@ -8314,150 +8327,8 @@ const exportChatResponseToPdf = async () => {
            );
         }
      }, 500);
-     runAiAutopilot(latestDocsRef.current, blueText);
      return () => clearTimeout(timer);
   }, [blueText, secretList, notesColor, textColorMode, textSize, textWeight, userGeminiKey, gistToken, gistId]);
-  const autopilotTimeout = useRef<any>(null);
-  const runAiAutopilot = (updatedDocs?: GridDocument[], updatedBlueText?: string) => {
-     const isEnabled = localStorage.getItem('grid_ai_autopilot') === 'true';
-     if (!isEnabled || !navigator.onLine) return;
-     if (autopilotTimeout.current) clearTimeout(autopilotTimeout.current);
-     autopilotTimeout.current = setTimeout(async () => {
-        setIsAiAutopilotRunning(true);
-        appendDebugLog(`🤖 [AI Autopilot] Agjenti aktiv po analizon ndryshimet e fundit në sfond...`);
-        try {
-           const docs = updatedDocs || latestDocsRef.current || documents;
-           const finalBlueText = updatedBlueText !== undefined ? updatedBlueText : blueText;
-           const docsForAi = docs.map(docItem => {
-              const filledRows = docItem.rows.filter(r =>
-                 docItem.headers.some((_, ci) => String(r[`col${ci + 1}`] || '').trim() !== '') ||
-                 (r.status && r.status !== 'none')
-              ).map(r => {
-                 const compactRow: any = { id: r.id };
-                 if (r.status && r.status !== 'none') compactRow.status = r.status;
-                 docItem.headers.forEach((_, ci) => {
-                    const k = `col${ci + 1}`;
-                    const v = r[k];
-                    if (v !== undefined && v !== null && String(v).trim() !== '') compactRow[k] = String(v);
-                 });
-                 return compactRow;
-              });
-              return {
-                 id: docItem.id,
-                 title: docItem.title,
-                 headers: docItem.headers,
-                 tags: docItem.tags,
-                 rows: filledRows
-              };
-           });
-           
-           const mail = (email || localStorage.getItem('grid_notepad_saved_email') || '').trim();
-           const payload = JSON.stringify({ 
-              prompt: "Autopilot Check: Kontrollo dhe auto-përditëso/korrigjo llogaritjet, plotëso kolonat totale/shuma të zbrazëta ose korrigjo drejtshkrimin nëse ka gabime të dukshme.", 
-              documents: docsForAi, 
-              activeDocId: activeDocIdRef.current, 
-              image: null, 
-              audio: null,
-              blueText: finalBlueText,
-               secretList,
-               userEmail: mail,
-               geminiKey: userGeminiKey || localStorage.getItem('grid_notepad_gemini_key') || '',
-               isBackgroundAutopilot: true
-           });
-           
-           const endpoints = getApiEndpoints('/api/ai/chat');
-           let response: Response | null = null;
-           for (const ep of endpoints) {
-              try {
-                 const res = await fetch(ep, {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: payload
-                 });
-                 if (res.ok && res.headers.get('content-type')?.includes('application/json')) {
-                    response = res;
-                    break;
-                 }
-              } catch (e) {}
-           }
-           if (response) {
-              const data = await response.json();
-              if (data && data.actions && Array.isArray(data.actions) && data.actions.length > 0) {
-                 appendDebugLog(`🎉 [AI Autopilot] Agjenti gjeti korrigjime dhe po i aplikon ato automatikisht!`);
-                 data.actions.forEach((act: any) => {
-                     if (act.type === 'PROPOSE_COLUMNS_CHANGE' && act.documentId) {
-                         setDocuments(prevDocs => {
-                             const next = prevDocs.map(d => {
-                                 if (d.id === act.documentId) {
-                                     return {
-                                         ...d,
-                                         headers: act.newHeaders || d.headers,
-                                         columnWidths: act.newColumnWidths || d.columnWidths,
-                                         rows: act.newRows || d.rows,
-                                         updatedAt: new Date().toISOString()
-                                     };
-                                 }
-                                 return d;
-                             });
-                             saveDocsLocalSafe(next);
-                             syncWithGoogleCloud(next, true);
-                             return next;
-                         });
-                         if (act.documentId === activeDocIdRef.current && Date.now() - lastUserTypingTsRef.current >= 15000) {
-                             if (act.newHeaders) setHeaders(act.newHeaders);
-                             if (act.newColumnWidths) setColumnWidths(act.newColumnWidths);
-                             if (act.newRows) setRows(act.newRows);
-                         }
-                         showToast(t("⚡ Agjenti Gemini kreu auto-përditësime në sfond!", "⚡ Gemini agent applied background updates!"));
-                     } else if (act.type === 'UPDATE_DOCUMENT_ROWS' && act.documentId) {
-                         setDocuments(prevDocs => {
-                             const next = prevDocs.map(d => {
-                                 if (d.id === act.documentId) {
-                                     return {
-                                         ...d,
-                                         rows: act.newRows || d.rows,
-                                         updatedAt: new Date().toISOString()
-                                     };
-                                 }
-                                 return d;
-                             });
-                             saveDocsLocalSafe(next);
-                             syncWithGoogleCloud(next, true);
-                             return next;
-                         });
-                         if (act.documentId === activeDocIdRef.current && act.newRows && Date.now() - lastUserTypingTsRef.current >= 15000) {
-                             setRows(act.newRows);
-                         }
-                         showToast(t("⚡ Agjenti Gemini korrigjoi rreshtat e bllokut automatikisht!", "⚡ Gemini agent updated list rows automatically!"));
-                     } else if (act.type === 'DELETE_DOCUMENT' && act.documentId) {
-                         const targetDoc = latestDocsRef.current.find(d => d.id === act.documentId);
-                         const nextTrash = targetDoc ? appendItemsToTrashState([buildTrashFromDoc(targetDoc)]) : latestTrashItemsRef.current;
-                         const next = latestDocsRef.current.filter(d => d.id !== act.documentId);
-                         setDocuments(next);
-                         latestDocsRef.current = next;
-                         saveDocsLocalSafe(next);
-                         markPendingSync([act.documentId]);
-                         syncWithGoogleCloud(next, true, undefined, undefined, undefined, [act.documentId], undefined, nextTrash);
-                         if (act.documentId === activeDocIdRef.current) {
-                             setActiveDocId(null);
-                         }
-                         showToast(t(
-                             `⚡ Autopilot fshiu dhe ruajti te Kosh-i dokumentin: ${act.title || act.documentId}`,
-                             `⚡ Autopilot moved document to Trash: ${act.title || act.documentId}`
-                         ));
-                     }
-                 });
-              } else {
-                 appendDebugLog(`🤖 [AI Autopilot] Analiza mbaroi: Nuk u gjet asnjë gabim apo boshllëk për të plotësuar.`);
-              }
-           }
-        } catch (err: any) {
-           console.warn("Autopilot error:", err);
-        } finally {
-           setIsAiAutopilotRunning(false);
-        }
-     }, 10000); // 10 seconds of inactivity triggers the background agent
-  };
   const triggerAutoSave = (updatedDocs: GridDocument[], immediate = false) => {
       latestDocsRef.current = updatedDocs;
       pendingLocalSaveRef.current = true;
@@ -8505,7 +8376,6 @@ const exportChatResponseToPdf = async () => {
             setTimeout(() => setAutoSaveMsg(''), 2000);
          }
       }, delay);
-      runAiAutopilot(updatedDocs);
   };
   useEffect(() => {
      latestDocsRef.current = documents;
@@ -8545,8 +8415,8 @@ const exportChatResponseToPdf = async () => {
             id: `nb3_${Date.now()}`,
             date: ymd,
             time: getLocalHm(now),
-            title: title || t('Axhenda NoteBook3', 'NoteBook3 Agenda'),
-            notes: t('Hapur nga Kalendari Personal NoteBook3', 'Opened from NoteBook3 Personal Calendar'),
+            title: title || t('Axhenda NoteBook 3', 'NoteBook 3 Agenda'),
+            notes: t('Hapur nga Kalendari Personal NoteBook 3', 'Opened from NoteBook 3 Personal Calendar'),
             category: 'takim',
             alarmEnabled: false,
             alarmMinutesBefore: 0,
@@ -8829,12 +8699,12 @@ const exportChatResponseToPdf = async () => {
            if (calendarSettings.notificationsEnabled) {
               if (nb3 && typeof nb3.showLocalNotification === 'function') {
                  nb3.showLocalNotification(
-                    `🔔 NoteBook3: ${target.title}`,
+                    `🔔 NoteBook 3: ${target.title}`,
                     `${target.time} · ${target.notes || t('Takim / Shënim në Kalendar', 'Calendar Appointment / Note')}`
                  );
               } else if (typeof Notification !== 'undefined' && Notification.permission === 'granted') {
                  try {
-                    new Notification(`🔔 NoteBook3: ${target.title}`, {
+                    new Notification(`🔔 NoteBook 3: ${target.title}`, {
                        body: `${target.time} · ${target.notes || t('Takim / Shënim në Kalendar', 'Calendar Appointment / Note')}`,
                     });
                  } catch {}
@@ -11228,9 +11098,9 @@ const exportChatResponseToPdf = async () => {
      
      const doc = new jsPDF();
      let y = 20;
-     const filename = `${t('Bllok_Arkiva_Plote', 'NoteBook3_Full_Archive')}_${format(new Date(), 'yyyy-MM-dd')}.pdf`;
+     const filename = `${t('NoteBook3_Arkiva_Plote', 'NoteBook3_Full_Archive')}_${format(new Date(), 'yyyy-MM-dd')}.pdf`;
      doc.setFontSize(20);
-     doc.text(t("Arkiva e Plotë e Bllokut", "Full NoteBook3 Archive"), 20, y);
+     doc.text(t("Arkiva e Plotë — NoteBook 3", "Full NoteBook 3 Archive"), 20, y);
      y += 15;
      documents.forEach((dItem, index) => {
          if (index > 0) {
@@ -11279,7 +11149,7 @@ const exportChatResponseToPdf = async () => {
         showToast(t("Nuk ka asnjë dokument për të ruajtur.", "No documents to export."));
         return;
      }
-     let txtContent = `${t('Arkiva e Plotë e Bllokut', 'Full NoteBook3 Archive')}\n\n`;
+     let txtContent = `${t('Arkiva e Plotë e NoteBook 3', 'Full NoteBook 3 Archive')}\n\n`;
      documents.forEach((dItem, index) => {
          if (index > 0) txtContent += "\n============================================\n\n";
          txtContent += `${t('Dokumenti', 'Document')}: ${dItem.title}\n`;
@@ -11362,7 +11232,7 @@ const exportChatResponseToPdf = async () => {
        const dataBlob = new Blob([dataStr], { type: 'application/json;charset=utf-8' });
        const filename = `NoteBook3_Backup_${format(new Date(), 'yyyy-MM-dd_HH-mm')}.json`;
        
-       await handleDownload(dataBlob, filename, 'application/json', t('Backup për NoteBook3', 'Backup for NoteBook3'));
+       await handleDownload(dataBlob, filename, 'application/json', t('Backup për NoteBook 3', 'Backup for NoteBook 3'));
     } catch(err: any) {
        console.error("exportLocalBackup err:", err);
        showToast(t("Gabim gjatë ruajtjes së kopjes rezervë.", "Error saving local backup."));
@@ -12149,10 +12019,7 @@ const exportChatResponseToPdf = async () => {
      const parsedGist = isGist ? parseGistBackupJson(gistViewerContent) : null;
      let docsList: GridDocument[] = [];
      if (isGist) {
-        docsList = parsedGist ? parsedGist.documents : [];
-        if (docsList.length === 0 && !gistId) {
-           docsList = documents;
-        }
+        docsList = gistToken && parsedGist ? parsedGist.documents : [];
      } else {
         docsList = cloudDocs;
      }
@@ -12735,7 +12602,7 @@ const exportChatResponseToPdf = async () => {
         saveDocsLocalSafe(updatedDocs);
         openDocument(doc);
         setOnlineView(null);
-        showToast(t(`⚡ U hap lista "${doc.title || 'I paemërtuar'}" në Notepad!`, `⚡ Opened list "${doc.title || 'Untitled'}" in Notepad!`));
+        showToast(t(`⚡ U hap lista "${doc.title || 'I paemërtuar'}" në NoteBook 3!`, `⚡ Opened list "${doc.title || 'Untitled'}" in NoteBook 3!`));
      };
      const handleOpenOnlineNotesInNotepad = (text: string) => {
         setBlueText(text);
@@ -12743,7 +12610,7 @@ const exportChatResponseToPdf = async () => {
         setNotesColor(onlineNotesColor || 'default');
         localStorage.setItem('grid_notepad_notes_color', onlineNotesColor || 'default');
         setOnlineView(null);
-        showToast(t("⚡ Shënimet u hapën dhe u sinkronizuan në Notebook-un tuaj lokal!", "⚡ Notes opened and synced to your local Notebook!"));
+        showToast(t("⚡ Shënimet u hapën dhe u sinkronizuan në NoteBook 3 lokal!", "⚡ Notes opened and synced to your local NoteBook 3!"));
      };
      const handleOpenOnlineSecretsInNotepad = (secrets: any[]) => {
         setSecretList(secrets);
@@ -12832,198 +12699,6 @@ const exportChatResponseToPdf = async () => {
           }
        });
      };
-     const handleOnlineAiAutopilot = async () => {
-        if (!selectedOnlineDoc) return;
-        setIsOnlineAiThinking(true);
-        showToast(t("🤖 Inteligjenca Artificiale (Gemini) po analizon dhe korrigjon shënimet...", "🤖 AI (Gemini) is analyzing and updating notes..."));
-        try {
-           const mail = (email || localStorage.getItem('grid_notepad_saved_email') || '').trim();
-           const docsForAi = [{
-              ...selectedOnlineDoc,
-              rows: selectedOnlineDoc.rows.map(r => {
-                 const { image, audio, ...rest } = r;
-                 return rest;
-              })
-           }];
-           
-           const payload = JSON.stringify({ 
-              prompt: "Autopilot Check: Kontrollo dhe auto-përditëso/korrigjo llogaritjet, plotëso kolonat totale/shuma të zbrazëta ose korrigjo drejtshkrimin nëse ka gabime të dukshme.", 
-              documents: docsForAi, 
-              activeDocId: selectedOnlineDoc.id, 
-              image: null, 
-              audio: null,
-              blueText: '',
-              secretList: [],
-              userEmail: mail,
-              geminiKey: userGeminiKey || localStorage.getItem('grid_notepad_gemini_key') || ''
-           });
-           
-           const endpoints = getApiEndpoints('/api/ai/chat');
-           let response: Response | null = null;
-           for (const ep of endpoints) {
-              try {
-                 const res = await fetch(ep, {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: payload
-                 });
-                 if (res.ok && res.headers.get('content-type')?.includes('application/json')) {
-                    response = res;
-                    break;
-                 }
-              } catch (e) {}
-           }
-           if (response) {
-              const data = await response.json();
-              if (data && data.actions && Array.isArray(data.actions) && data.actions.length > 0) {
-                 let updatedByAi: GridDocument | null = null;
-                 data.actions.forEach((act: any) => {
-                     if ((act.type === 'PROPOSE_COLUMNS_CHANGE' || act.type === 'UPDATE_DOCUMENT_ROWS') && act.documentId === selectedOnlineDoc.id && act.newRows) {
-                         updatedByAi = {
-                             ...selectedOnlineDoc,
-                             headers: act.newHeaders || selectedOnlineDoc.headers,
-                             columnWidths: act.newColumnWidths || selectedOnlineDoc.columnWidths,
-                             rows: act.newRows,
-                             updatedAt: new Date().toISOString()
-                         };
-                     }
-                 });
-                 if (updatedByAi) {
-                    applyOnlineDocUpdate(updatedByAi, false);
-                    showToast(t("✨ Agjenti Gemini korrigjoi llogaritjet dhe tekstet me sukses! Klikoni 'Ruaj' për t'i konfirmuar.", "✨ Gemini fixed calculations and text! Click 'Save' to confirm."));
-                 } else {
-                    showToast(t("🤖 Gemini e analizoi dokumentin por nuk gjeti ndonjë gabim ose kolonë për të llogaritur.", "🤖 Gemini analyzed the document and found no errors or columns to compute."));
-                 }
-              } else {
-                 showToast(t("🤖 Gemini e analizoi dokumentin dhe konfirmoi se të dhënat janë të sakta e të plota!", "🤖 Gemini analyzed the document and confirmed the data is accurate!"));
-              }
-           } else {
-              showToast(t("Gabim gjatë lidhjes me serverin AI.", "Error connecting to AI server."));
-           }
-        } catch (err: any) {
-           showToast(t("Gabim nga Gemini AI: ", "Gemini AI error: ") + err.message);
-        } finally {
-           setIsOnlineAiThinking(false);
-        }
-     };
-     const handleOnlineNotesAiAutopilot = async () => {
-        setIsOnlineAiThinking(true);
-        showToast(t("🤖 Inteligjenca Artificiale (Gemini) po analizon dhe korrigjon shënimet me tekst...", "🤖 AI (Gemini) is analyzing and polishing text notes..."));
-        try {
-           const mail = (email || localStorage.getItem('grid_notepad_saved_email') || '').trim();
-           const payload = JSON.stringify({ 
-              prompt: "Autopilot Check: Korrigjo gabimet drejtshkrimore, rregullo pikësimin dhe strukturo në mënyrë të lexueshme e të bukur këto shënime me tekst.", 
-              documents: [], 
-              activeDocId: '', 
-              image: null, 
-              audio: null,
-              blueText: onlineBlueText,
-              secretList: [],
-              userEmail: mail,
-              geminiKey: userGeminiKey || localStorage.getItem('grid_notepad_gemini_key') || ''
-           });
-           
-           const endpoints = getApiEndpoints('/api/ai/chat');
-           let response: Response | null = null;
-           for (const ep of endpoints) {
-              try {
-                 const res = await fetch(ep, {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: payload
-                 });
-                 if (res.ok && res.headers.get('content-type')?.includes('application/json')) {
-                    response = res;
-                    break;
-                  }
-              } catch (e) {}
-           }
-           if (response) {
-              const data = await response.json();
-              let proposedText = '';
-              if (data && data.actions && Array.isArray(data.actions)) {
-                 const act = data.actions.find((a: any) => a.type === 'UPDATE_BLUE_TEXT');
-                 if (act && act.newBlueText) {
-                    proposedText = act.newBlueText;
-                 }
-              }
-              if (!proposedText && data.text) {
-                 proposedText = data.text;
-              }
-              if (proposedText) {
-                 setOnlineBlueText(proposedText);
-                 showToast(t("✨ Shënimet u strukturuan dhe u korrigjuan nga Gemini! Klikoni 'Ruaj' për t'i konfirmuar.", "✨ Notes structured and corrected by Gemini! Click 'Save' to confirm."));
-              } else {
-                 showToast(t("🤖 Gemini e kreu analizën por nuk gjeti ndonjë korrigjim të rëndësishëm.", "🤖 Gemini finished analyzing with no major corrections needed."));
-              }
-           } else {
-              showToast(t("Gabim gjatë lidhjes me serverin AI.", "Error connecting to AI server."));
-           }
-        } catch(err: any) {
-           showToast(t("Gabim nga Gemini AI: ", "Gemini AI error: ") + err.message);
-        } finally {
-           setIsOnlineAiThinking(false);
-        }
-     };
-     const handleOnlineSecretsAiAutopilot = async () => {
-        setIsOnlineAiThinking(true);
-        showToast(t("🤖 Inteligjenca Artificiale (Gemini) po analizon dhe organizon listën sekrete...", "🤖 AI (Gemini) is analyzing and organizing the secret list..."));
-        try {
-           const mail = (email || localStorage.getItem('grid_notepad_saved_email') || '').trim();
-           const payload = JSON.stringify({ 
-              prompt: "Autopilot Check: Kontrollo, organizo, kategorizo ose fshi dublikatat e elementeve në listën sekrete. Kthe listën e plotë të përditësuar në formatun e strukturuar.", 
-              documents: [], 
-              activeDocId: '', 
-              image: null, 
-              audio: null,
-              blueText: '',
-              secretList: onlineSecretList,
-              userEmail: mail,
-              geminiKey: userGeminiKey || localStorage.getItem('grid_notepad_gemini_key') || ''
-           });
-           
-           const endpoints = getApiEndpoints('/api/ai/chat');
-           let response: Response | null = null;
-           for (const ep of endpoints) {
-              try {
-                 const res = await fetch(ep, {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: payload
-                 });
-                 if (res.ok && res.headers.get('content-type')?.includes('application/json')) {
-                    response = res;
-                    break;
-                 }
-              } catch (e) {}
-           }
-           if (response) {
-              const data = await response.json();
-              let proposedList: any[] = [];
-              if (data && data.actions && Array.isArray(data.actions)) {
-                 const act = data.actions.find((a: any) => a.type === 'UPDATE_SECRET_LIST');
-                 if (act && act.newSecretList) {
-                    proposedList = act.newSecretList;
-                  }
-              }
-              if (proposedList.length === 0 && data.secretList) {
-                 proposedList = data.secretList;
-              }
-              if (proposedList.length > 0) {
-                 setOnlineSecretList(proposedList);
-                 showToast(t("✨ Lista e sekreteve u organizua nga Gemini! Klikoni 'Ruaj' për t'i konfirmuar.", "✨ Secret list organized by Gemini! Click 'Save' to confirm."));
-              } else {
-                 showToast(t("🤖 Gemini e kreu analizën por nuk gjeti ndonjë korrigjim të rëndësishëm.", "🤖 Gemini finished analyzing with no major corrections needed."));
-              }
-           } else {
-              showToast(t("Gabim gjatë lidhjes me serverin AI.", "Error connecting to AI server."));
-           }
-        } catch(err: any) {
-           showToast(t("Gabim nga Gemini AI: ", "Gemini AI error: ") + err.message);
-        } finally {
-           setIsOnlineAiThinking(false);
-        }
-     };
      const activeOnlineRowIdx = selectedOnlineDoc && selectedOnlineDoc.rows?.length
         ? (onlineSelectedRowIdx !== null && onlineSelectedRowIdx < selectedOnlineDoc.rows.length ? onlineSelectedRowIdx : 0)
         : 0;
@@ -13032,7 +12707,7 @@ const exportChatResponseToPdf = async () => {
         <div className={`w-full max-w-[1200px] mx-auto flex flex-col sm:border sm:rounded-xl shadow-2xl font-sans relative overflow-hidden h-[100dvh] sm:min-h-[600px] sm:h-[90vh] ${baseBg} ${borderColor} ${textColor} z-10`}>
            {/* HEADER */}
            {(() => {
-              const isConnected = isGist ? Boolean(githubUser || gistId) : Boolean(user);
+              const isConnected = isGist ? Boolean(gistToken) : Boolean(user);
               return (
            <div className={`flex flex-wrap border-b py-2 px-2 sm:px-3.5 gap-1.5 items-center justify-between shadow-sm sticky top-0 ${toolbarBg} ${borderColor} z-20`}>
               <div className="flex items-center gap-2 min-w-0 flex-1">
@@ -13046,18 +12721,22 @@ const exportChatResponseToPdf = async () => {
                  </button>
                  <div className="flex flex-col min-w-0 flex-1">
                     <span className="text-xs sm:text-sm font-extrabold flex items-center gap-1.5 uppercase tracking-wide truncate">
-                       {isGist ? <Github className="w-3.5 h-3.5 shrink-0 text-zinc-900 dark:text-white" /> : <Cloud className="w-3.5 h-3.5 shrink-0 text-emerald-500" />}
+                       {isGist
+                          ? <Github className={`w-3.5 h-3.5 shrink-0 ${isConnected ? 'text-emerald-500 animate-pulse' : 'text-zinc-900 dark:text-white'}`} />
+                          : <Cloud className={`w-3.5 h-3.5 shrink-0 text-emerald-500 ${isConnected ? 'animate-pulse' : ''}`} />}
                        <span className="truncate">{isGist ? 'GitHub Gist' : 'Firebase'}</span>
                     </span>
                     <span className={`text-[10px] font-medium leading-tight truncate ${isDark ? "text-zinc-400" : "text-zinc-500"} flex items-center gap-1 min-w-0`}>
                        {isGist ? (
-                          githubUser ? (
+                          gistToken && githubUser ? (
                              <>
                                 <img src={githubUser.avatar_url} alt="avatar" className="w-3.5 h-3.5 rounded-full border border-zinc-500/20 shrink-0" referrerPolicy="no-referrer" />
                                 <b className={`truncate ${isDark ? "text-zinc-200" : "text-zinc-700"}`}>{githubUser.login}</b>
                              </>
+                          ) : gistToken ? (
+                             <span className="truncate">{gistId ? gistId.substring(0, 10) + '...' : 'GitHub Gist'}</span>
                           ) : (
-                             <span className="truncate">{gistId ? gistId.substring(0, 10) + '...' : 'Gist'}</span>
+                             <span className="truncate">Offline</span>
                           )
                        ) : (
                           <span className="truncate">{user?.email || localStorage.getItem('grid_notepad_saved_email') || 'Offline'}</span>
@@ -13071,6 +12750,10 @@ const exportChatResponseToPdf = async () => {
                     type="button"
                     onClick={async () => {
                        if (isGist) {
+                          if (!gistToken) {
+                             showToast(t('Ju lutem krijoni llogari ose kyçuni te GitHub Gist.', 'Please sign up or log in to GitHub Gist.'));
+                             return;
+                          }
                           await viewGistContent(undefined, false);
                        } else {
                           await fetchCloudDocsOnly(false);
@@ -13087,7 +12770,7 @@ const exportChatResponseToPdf = async () => {
                           : (isDark ? "bg-amber-500/15 border-amber-500/40 text-amber-400" : "bg-amber-50 border-amber-300 text-amber-600")
                     }`}
                  >
-                    <Cloud className="w-4 h-4 shrink-0" />
+                    {isGist ? <Github className={`w-4 h-4 shrink-0 ${isConnected ? 'animate-pulse' : ''}`} /> : <Cloud className={`w-4 h-4 shrink-0 ${isConnected ? 'animate-pulse' : ''}`} />}
                     <span className="absolute top-1.5 right-1.5 flex h-2 w-2">
                        {isConnected && <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75" />}
                        <span className={`relative inline-flex rounded-full h-2 w-2 ${isConnected ? 'bg-emerald-500' : 'bg-amber-500'}`} />
@@ -13109,25 +12792,12 @@ const exportChatResponseToPdf = async () => {
                     }`}
                     title="Firebase"
                  >
-                    <Cloud className="w-3.5 h-3.5 shrink-0" />
+                    <Cloud className={`w-3.5 h-3.5 shrink-0 ${user ? 'animate-pulse' : ''}`} />
                     <span>Firebase</span>
                  </button>
                  <button 
                     onClick={async () => { 
-                       setOnlineView('gist'); 
-                       setSelectedOnlineDoc(null); 
-                       setOnlineSelectedLabel(null); 
-                       setIsOnlineEditing(false); 
-                       setOnlineSelectedRowIdx(null); 
-                       if (gistId) { 
-                          await viewGistContent(undefined, false); 
-                       } else {
-                          const curDocs = latestDocsRef.current.length > 0 ? latestDocsRef.current : documents;
-                          setOnlineBlueText(latestBlueTextRef.current);
-                          setOnlineSecretList(latestSecretListRef.current);
-                          setOnlineCustomLabels(mergeAllLabels(latestCustomLabelsRef.current, [], curDocs));
-                          setOnlineNotesColor(latestNotesColorRef.current);
-                       }
+                       await openGistDashboard(onlineDashboardTab);
                     }}
                     className={`h-9 px-2.5 text-[11px] font-bold rounded-xl border transition-all flex items-center justify-center gap-1 shrink-0 ${
                        isGist 
@@ -13136,13 +12806,17 @@ const exportChatResponseToPdf = async () => {
                     }`}
                     title="GitHub Gist"
                  >
-                    <Github className="w-3.5 h-3.5 shrink-0" />
+                    <Github className={`w-3.5 h-3.5 shrink-0 ${gistToken ? 'animate-pulse' : ''}`} />
                     <span className="sm:hidden">Gist</span>
                     <span className="hidden sm:inline">GitHub Gist</span>
                  </button>
                  <button 
                     onClick={async () => {
                        if (isGist) {
+                          if (!gistToken) {
+                             showToast(t('Ju lutem krijoni llogari ose kyçuni te GitHub Gist.', 'Please sign up or log in to GitHub Gist.'));
+                             return;
+                          }
                           await viewGistContent(undefined, false);
                        } else {
                           await fetchCloudDocsOnly(false);
@@ -13163,7 +12837,7 @@ const exportChatResponseToPdf = async () => {
               <button 
                  id="tab-btn-lists"
                  onClick={() => { setOnlineDashboardTab('lists'); setIsOnlineEditing(false); }}
-                 title={`${t('Listat e Notebook', 'Notebook Lists')} (${docsList.length})`}
+                 title={`${t('Listat e NoteBook 3', 'NoteBook 3 Lists')} (${docsList.length})`}
                  className={`h-12 sm:h-10 flex flex-col sm:flex-row items-center justify-center gap-0.5 sm:gap-1.5 px-1 sm:px-2 min-w-0 text-[10px] sm:text-xs font-bold rounded-xl transition-all active:scale-95 ${
                     onlineDashboardTab === 'lists' 
                        ? "bg-accent-500 text-white shadow-md shadow-accent-500/10" 
@@ -13299,6 +12973,10 @@ const exportChatResponseToPdf = async () => {
                           </button>
                        </div>
                     </div>
+                 </div>
+              ) : isGist && !gistToken ? (
+                 <div className="flex-1 w-full overflow-y-auto p-4 sm:p-6 flex items-center justify-center">
+                    {renderGistConnectionForm()}
                  </div>
               ) : (
                  <React.Fragment>
@@ -13456,7 +13134,7 @@ const exportChatResponseToPdf = async () => {
                                       handleOpenOnlineDocInNotepad(d);
                                    }}
                                    className="absolute right-2.5 top-1/2 -translate-y-1/2 p-2 rounded-lg bg-accent-500 hover:bg-accent-600 text-white transition-all shadow-sm active:scale-95 flex items-center justify-center gap-1 z-10"
-                                   title={t('Hap këtë listë në Notepad', 'Open this list in Notepad')}
+                                   title={t('Hap këtë listë në NoteBook 3', 'Open this list in NoteBook 3')}
                                 >
                                    <FolderOpen className="w-3.5 h-3.5" />
                                 </button>
@@ -13614,28 +13292,19 @@ const exportChatResponseToPdf = async () => {
                                       className={`px-2.5 py-1 text-[11px] font-bold rounded-md border flex items-center gap-1.5 shrink-0 active:scale-95 ${
                                          isDark ? "bg-zinc-800 border-zinc-700 hover:bg-zinc-800 text-zinc-300" : "bg-white border-zinc-200 hover:bg-zinc-100 text-zinc-600"
                                       }`}
-                                      title={t('Rikthe këtë dokument në Notebook lokal', 'Restore this document to local Notebook')}
+                                      title={t('Rikthe këtë dokument në NoteBook 3 lokal', 'Restore this document to local NoteBook 3')}
                                    >
                                       <Download className="w-3.5 h-3.5" /> {t('Rikthe këtë', 'Restore')}
                                    </button>
                                    <button
                                       onClick={() => handleOpenOnlineDocInNotepad(selectedOnlineDoc)}
                                       className="px-2.5 py-1.5 bg-accent-500 hover:bg-accent-600 text-white text-[11px] font-bold rounded-md transition-all shadow-md active:scale-95 flex items-center gap-1 shrink-0"
-                                      title={t('Hap këtë dokument në Notepad', 'Open this document in Notepad')}
+                                      title={t('Hap këtë dokument në NoteBook 3', 'Open this document in NoteBook 3')}
                                    >
-                                      <FolderOpen className="w-3.5 h-3.5" /> <span className="hidden sm:inline">{t('Hap në Notepad', 'Open in Notepad')}</span>
+                                      <FolderOpen className="w-3.5 h-3.5" /> <span className="hidden sm:inline">{t('Hap në NoteBook 3', 'Open in NoteBook 3')}</span>
                                    </button>
                                 </>
                              )}
-                             
-                             <button
-                                onClick={handleOnlineAiAutopilot}
-                                disabled={isOnlineAiThinking}
-                                className="px-2.5 py-1 text-[11px] font-bold rounded-md bg-purple-600 hover:bg-purple-700 text-white disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-1 shrink-0 shadow-sm"
-                             >
-                                {isOnlineAiThinking ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Sparkles className="w-3.5 h-3.5" />}
-                                Autopilot AI
-                             </button>
                           </div>
                        </div>
                        {/* RICH PREVIEW & COLOR-AWARE MANUAL ONLINE EDITOR */}
@@ -14027,13 +13696,13 @@ const exportChatResponseToPdf = async () => {
                      <div className={`mx-3 sm:mx-4 mt-3 p-2.5 border rounded-xl flex flex-wrap items-center justify-between gap-3 text-xs ${isDark ? 'bg-blue-500/10 border-blue-500/20 text-blue-300' : 'bg-blue-50 border-blue-200 text-blue-800'}`}>
                         <div className="flex items-center gap-2">
                            <Github className="w-4 h-4 text-blue-500 shrink-0" />
-                           <span className="text-left font-medium"><strong>{t('Gist nuk është i lidhur.', 'Gist is not connected.')}</strong> {t('Shënimet me tekst po shfaqen nga memorja lokale.', 'Text notes are showing from local storage.')}</span>
+                           <span className="text-left font-medium"><strong>{t('Gist ID nuk është lidhur ende.', 'No Gist ID linked yet.')}</strong> {t('Krijoni ose lidhni një Gist privat për të sinkronizuar shënimet.', 'Create or link a private Gist to sync your notes.')}</span>
                         </div>
                         <button 
                            onClick={() => { setOnlineDashboardTab('lists'); setSelectedOnlineDoc(null); }} 
                            className="px-2.5 py-1 bg-blue-600 hover:bg-blue-500 text-white font-bold rounded-lg transition-all active:scale-95 text-[10px]"
                         >
-                           {t('Lidh Gist në GitHub', 'Connect GitHub Gist')}
+                           {t('Krijo / Lidh Gist', 'Create / Link Gist')}
                         </button>
                      </div>
                   )}
@@ -14145,19 +13814,10 @@ const exportChatResponseToPdf = async () => {
                                  className="px-2.5 py-1.5 bg-accent-500 hover:bg-accent-600 text-white text-[11px] font-bold rounded-md transition-all shadow-md active:scale-95 flex items-center gap-1 shrink-0"
                                  title={t('Hap këtë fletore shënimesh në editorin kryesor', 'Open this notes pad in main editor')}
                               >
-                                 <FolderOpen className="w-3.5 h-3.5" /> <span className="hidden sm:inline">{t('Hap në Notebook', 'Open in Notebook')}</span>
+                                 <FolderOpen className="w-3.5 h-3.5" /> <span className="hidden sm:inline">{t('Hap në NoteBook 3', 'Open in NoteBook 3')}</span>
                               </button>
                            </>
                         )}
-                        
-                        <button
-                           onClick={handleOnlineNotesAiAutopilot}
-                           disabled={isOnlineAiThinking}
-                           className="px-2.5 py-1 text-[11px] font-bold rounded-md bg-purple-600 hover:bg-purple-700 text-white disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-1 shrink-0 shadow-sm"
-                        >
-                           {isOnlineAiThinking ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Sparkles className="w-3.5 h-3.5" />}
-                           Autopilot AI
-                        </button>
                      </div>
                   </div>
                   {/* NOTES VIEW & EDITOR */}
@@ -14202,13 +13862,13 @@ const exportChatResponseToPdf = async () => {
                      <div className={`mx-3 sm:mx-4 mt-3 p-2.5 border rounded-xl flex flex-wrap items-center justify-between gap-3 text-xs ${isDark ? 'bg-emerald-500/10 border-emerald-500/20 text-emerald-350' : 'bg-emerald-50 border-emerald-200 text-emerald-800'}`}>
                         <div className="flex items-center gap-2">
                            <Lock className="w-4.5 h-4.5 text-emerald-500 shrink-0" />
-                           <span className="text-left font-medium"><strong>{t('Gist nuk është i lidhur.', 'Gist is not connected.')}</strong> {t('Lista e sekreteve po shfaqet nga memorja lokale.', 'Secrets list is showing from local storage.')}</span>
+                           <span className="text-left font-medium"><strong>{t('Gist ID nuk është lidhur ende.', 'No Gist ID linked yet.')}</strong> {t('Krijoni ose lidhni një Gist privat për të sinkronizuar sekretet.', 'Create or link a private Gist to sync your secrets.')}</span>
                         </div>
                         <button 
                            onClick={() => { setOnlineDashboardTab('lists'); setSelectedOnlineDoc(null); }} 
                            className="px-2.5 py-1 bg-emerald-600 hover:bg-emerald-500 text-white font-bold rounded-lg transition-all active:scale-95 text-[10px]"
                         >
-                           {t('Lidh Gist në GitHub', 'Connect GitHub Gist')}
+                           {t('Krijo / Lidh Gist', 'Create / Link Gist')}
                         </button>
                      </div>
                   )}
@@ -14345,15 +14005,6 @@ const exportChatResponseToPdf = async () => {
                            </>
                         )}
                      </div>
-                     {/* AI AUTOPILOT */}
-                     <button
-                        onClick={handleOnlineSecretsAiAutopilot}
-                        disabled={isOnlineAiThinking}
-                        className="px-2.5 py-1 text-[11px] font-bold rounded-md bg-purple-600 hover:bg-purple-700 text-white disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-1 shrink-0 shadow-sm"
-                     >
-                        {isOnlineAiThinking ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Sparkles className="w-3.5 h-3.5" />}
-                        Autopilot AI
-                     </button>
                   </div>
                   {/* CHECKLIST VIEW & EDITOR */}
                   <div className="flex-1 overflow-auto p-4">
@@ -14574,11 +14225,11 @@ const exportChatResponseToPdf = async () => {
                                     setLabelHighlights(mergedLocalHl);
                                     latestLabelHighlightsRef.current = mergedLocalHl;
                                     localStorage.setItem('grid_notepad_label_highlights', JSON.stringify(mergedLocalHl));
-                                    showToast(t(`⚡ U rikthyen ${allOnlineLabels.length} etiketa në Notebook!`, `⚡ Restored ${allOnlineLabels.length} labels to Notebook!`));
+                                    showToast(t(`⚡ U rikthyen ${allOnlineLabels.length} etiketa në NoteBook 3!`, `⚡ Restored ${allOnlineLabels.length} labels to NoteBook 3!`));
                                  }}
                                  className="px-3 py-1.5 bg-orange-600 hover:bg-orange-500 text-white text-xs font-bold rounded-lg transition-all active:scale-95 flex items-center gap-1 shadow-sm"
                               >
-                                 <FolderDown className="w-3.5 h-3.5" /> {t('Rikthe në Notebook', 'Restore to Notebook')}
+                                 <FolderDown className="w-3.5 h-3.5" /> {t('Rikthe në NoteBook 3', 'Restore to NoteBook 3')}
                               </button>
                            </div>
                         </div>
@@ -14647,7 +14298,7 @@ const exportChatResponseToPdf = async () => {
                                                    handleOpenOnlineDocInNotepad(d);
                                                 }}
                                                 className="p-1.5 rounded-lg bg-accent-500 hover:bg-accent-600 text-white shrink-0"
-                                                title={t('Hap në Notepad', 'Open in Notepad')}
+                                                title={t('Hap në NoteBook 3', 'Open in NoteBook 3')}
                                              >
                                                 <FolderOpen className="w-3.5 h-3.5" />
                                              </button>
@@ -14934,7 +14585,7 @@ const exportChatResponseToPdf = async () => {
                                  </h4>
                                  <p className={`text-xs max-w-sm mt-1 ${isDark ? "text-red-300/70" : "text-red-700/70"}`}>
                                     {activeTrashList.length === 0
-                                       ? t("Kur fshini lista, shënime ose etiketa nga Notebook manual, ato ruhen automatikisht këtu me të kuqe si mbeturina.", "When you delete lists, notes, or labels from the manual Notebook, they are automatically saved here in red as trash.")
+                                       ? t("Kur fshini lista, shënime ose etiketa nga NoteBook 3 manual, ato ruhen automatikisht këtu me të kuqe si mbeturina.", "When you delete lists, notes, or labels from manual NoteBook 3, they are automatically saved here in red as trash.")
                                        : t("Provoni një fjalë tjetër kërkimi ose ndryshoni filtrin e llojit.", "Try a different search query or change the type filter.")}
                                  </p>
                               </div>
@@ -15036,7 +14687,7 @@ const exportChatResponseToPdf = async () => {
                                              <button
                                                 onClick={() => restoreTrashItemToNotebook(item)}
                                                 className="px-2.5 py-1 rounded-lg bg-red-500/15 hover:bg-red-500/25 border border-red-500/50 text-red-500 text-[11px] font-bold flex items-center gap-1 transition-all active:scale-95"
-                                                title={t('Rikthe këtë element në Notebook', 'Restore this item to Notebook')}
+                                                title={t('Rikthe këtë element në NoteBook 3', 'Restore this item to NoteBook 3')}
                                              >
                                                 <RotateCcw className="w-3.5 h-3.5" /> {t('Rikthe', 'Restore')}
                                              </button>
@@ -16037,7 +15688,7 @@ const exportChatResponseToPdf = async () => {
                       }}
                       className="break-words"
                    >
-                      {t('NoteBook3 — Shënimet, Listat & Arkiva juaj e organizuar', 'NoteBook3 — Structured Notes, Lists & Pad Workspace', 'NoteBook3 — Οργανωμένες Σημειώσεις, Λίστες & Pad')}
+                      {t('NoteBook 3 — Shënimet, Listat & Arkiva juaj e organizuar', 'NoteBook 3 — Structured Notes, Lists & Pad Workspace', 'NoteBook 3 — Οργανωμένες Σημειώσεις, Λίστες & Pad')}
                    </div>
                 </div>
 
@@ -16801,7 +16452,7 @@ const exportChatResponseToPdf = async () => {
                                isDark ? 'border-amber-500/30 bg-amber-500/10 text-amber-400 hover:bg-amber-500/20' : 'border-amber-300 bg-amber-50 text-amber-800 hover:bg-amber-100'
                             }`}
                          >
-                            <Lock className="w-3.5 h-3.5" /> {t('Kyç Bllokun Menjëherë (PIN)', 'Lock Notepad Now (PIN)')}
+                            <Lock className="w-3.5 h-3.5" /> {t('Kyç NoteBook 3 Menjëherë (PIN)', 'Lock NoteBook 3 Now (PIN)')}
                          </button>
                       )}
                    </div>
@@ -17013,7 +16664,7 @@ const exportChatResponseToPdf = async () => {
                      onClick={() => restoreTrashItemToNotebook(selectedTrashPreview)}
                      className="px-3.5 py-1.5 rounded-lg bg-red-500/15 hover:bg-red-500/25 border border-red-500/50 text-red-500 text-xs font-bold flex items-center gap-1.5"
                   >
-                     <RotateCcw className="w-3.5 h-3.5" /> {t('Rikthe në Notebook', 'Restore to Notebook')}
+                     <RotateCcw className="w-3.5 h-3.5" /> {t('Rikthe në NoteBook 3', 'Restore to NoteBook 3')}
                   </button>
                   <button
                      onClick={() => {
@@ -17067,7 +16718,7 @@ const exportChatResponseToPdf = async () => {
              <div className={`w-full h-[100dvh] sm:max-w-4xl sm:h-[85dvh] sm:max-w-[calc(100vw-24px)] flex flex-col sm:rounded-2xl shadow-2xl border-0 sm:border overflow-hidden ${isDark ? "bg-zinc-900 sm:border-blue-500/30" : "bg-white sm:border-blue-300"}`}>
                 <div className={`flex justify-between items-center p-4 border-b shrink-0 ${isDark ? "border-zinc-800" : "border-zinc-200"}`}>
                    <h3 className={`text-xl font-bold flex items-center gap-2 ${isDark ? "text-blue-500" : "text-blue-600"}`}>
-                      <Lock className="w-5 h-5 animate-pulse text-blue-500" /> {t('Blloku i Shënimeve Sekrete', 'Secret Notepad Block')}
+                      <Lock className="w-5 h-5 animate-pulse text-blue-500" /> {t('Blloku i Shënimeve Sekrete', 'Secret NoteBook 3 Block')}
                    </h3>
                    <button onClick={() => setBlueModal(false)} className="p-2 bg-red-500/15 text-red-500 hover:text-white hover:bg-red-600 transition-colors rounded-lg">
                       <X className="w-5 h-5"/>
@@ -18228,7 +17879,7 @@ const exportChatResponseToPdf = async () => {
                         setTitle(newDoc.title);
                         setAiPreviewDoc(null);
                         setAiChatModal(false);
-                        showToast(t(`✨ U ruajt dhe u hap në Notebook: "${finalTitle}"!`, `✨ Saved and opened in Notebook: "${finalTitle}"!`));
+                        showToast(t(`✨ U ruajt dhe u hap në NoteBook 3: "${finalTitle}"!`, `✨ Saved and opened in NoteBook 3: "${finalTitle}"!`));
                      }}
                      className="h-8 px-3 bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-[11px] rounded-lg flex items-center gap-1 active:scale-95 transition-all shadow"
                   >
@@ -18373,7 +18024,7 @@ const exportChatResponseToPdf = async () => {
 
                      {/* Footer notes */}
                      <div className="flex justify-between items-center text-[9px] text-zinc-400 font-medium pt-3 mt-2 border-t border-dashed border-zinc-200">
-                        <span>{t('NoteBook3 • Motori AI Smart Export', 'NoteBook3 • AI Smart Export Engine')}</span>
+                        <span>{t('NoteBook 3 • Motori AI Smart Export', 'NoteBook 3 • AI Smart Export Engine')}</span>
                         <span>{t('Faqja 1/1', 'Page 1/1')}</span>
                      </div>
                   </div>
@@ -18443,11 +18094,11 @@ const exportChatResponseToPdf = async () => {
                            setTitle(newDoc.title);
                            setAiPreviewDoc(null);
                            setAiChatModal(false);
-                           showToast(t(`✨ U ruajt dhe u hap në Notebook: "${finalTitle}"!`, `✨ Saved and opened in Notebook: "${finalTitle}"!`));
+                           showToast(t(`✨ U ruajt dhe u hap në NoteBook 3: "${finalTitle}"!`, `✨ Saved and opened in NoteBook 3: "${finalTitle}"!`));
                         }}
                         className="h-9 px-4 bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs rounded-xl flex items-center gap-1.5 active:scale-95 transition-all shadow"
                      >
-                        <Save className="w-3.5 h-3.5" /> {t('Ruaj & Hap në Notebook', 'Save & Open in Notebook')}
+                        <Save className="w-3.5 h-3.5" /> {t('Ruaj & Hap në NoteBook 3', 'Save & Open in NoteBook 3')}
                      </button>
                      <button
                         type="button"
@@ -18588,7 +18239,7 @@ const exportChatResponseToPdf = async () => {
                       id="ai-chat-back-btn"
                       onClick={() => setAiChatModal(false)}
                       className="h-9 px-2.5 rounded-xl font-bold text-xs flex items-center gap-1 active:scale-95 transition-all bg-blue-600 hover:bg-blue-500 text-white shadow-sm shrink-0"
-                      title={t("Kthehu te Notebook", "Back to Notebook")}
+                      title={t("Kthehu te NoteBook 3", "Back to NoteBook 3")}
                    >
                       <ArrowLeft className="w-3.5 h-3.5 shrink-0" />
                       <span>{t('Kthehu', 'Back')}</span>
@@ -19105,50 +18756,11 @@ const exportChatResponseToPdf = async () => {
                          </div>
                       )}
                    </div>
-                   {/* Gemini Active Agent (Autopilot) */}
-                   <div className={`p-4 rounded-xl border space-y-3 shadow-sm transition-all ${isDark ? "bg-purple-950/20 border-purple-900/40 hover:border-purple-900/60" : "bg-purple-50/25 border-purple-100 hover:border-purple-200"}`}>
-                      <div className="flex items-center justify-between gap-4">
-                         <div className="flex items-center gap-2">
-                            <Sparkles className="w-5 h-5 text-purple-500 shrink-0 animate-pulse" />
-                            <div>
-                               <h4 className={`font-bold text-sm text-purple-600 dark:text-purple-400`}>
-                                  {t('Agjenti Aktiv Gemini (Autopilot)', 'Gemini Active Agent (Autopilot)')}
-                                </h4>
-                               <p className="text-[10px] text-zinc-400">
-                                  {t('Korigjim & Plotësim Automatik Matematike / Drejtshkrimore', 'Automatic Math & Spelling Completion & Correction')}
-                               </p>
-                            </div>
-                         </div>
-                         <label className="relative inline-flex items-center cursor-pointer">
-                            <input 
-                               type="checkbox" 
-                               checked={aiAutopilot} 
-                               onChange={(e) => {
-                                  const checked = e.target.checked;
-                                  setAiAutopilot(checked);
-                                  localStorage.setItem('grid_ai_autopilot', checked ? 'true' : 'false');
-                                  showToast(checked ? t("🤖 Agjenti Aktiv Gemini u aktivizua!", "🤖 Gemini Active Agent enabled!") : t("🤖 Agjenti Aktiv u çaktivizua.", "🤖 Active Agent disabled."));
-                               }}
-                               className="sr-only peer" 
-                            />
-                            <div className="w-11 h-6 bg-zinc-700 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-purple-600"></div>
-                         </label>
-                      </div>
-                      <p className={`text-xs leading-relaxed ${isDark ? "text-zinc-400" : "text-zinc-600"}`}>
-                         {t("Kur shkruani rreshta, bëni shënime ose listoni detyra, Agjenti Online i Gemini analizon punën tuaj në sfond pas 10 sekondash qetësie dhe kryen automatikisht plotësimet e kolonave me llogaritje (shuma, sasi, çmimi) dhe korigjon gabimet drejtshkrimore me siguri të lartë!", "When you write rows, take notes, or list tasks, the Gemini Online Agent analyzes your work in the background after 10 seconds of idle time and automatically completes math calculations (totals, quantities, prices) and spelling corrections reliably.")}
-                      </p>
-                      {isAiAutopilotRunning && (
-                         <div className="flex items-center gap-2 text-xs text-purple-500 font-bold animate-pulse">
-                            <RefreshCw className="w-3.5 h-3.5 animate-spin" />
-                            {t('Agjenti po analizon bllokun tuaj online...', 'Agent is analyzing your notepad online...')}
-                         </div>
-                      )}
-                   </div>
                    {/* GitHub Gist Backup - Dedicated Private Gist Cloud Account (Independent of Firebase) */}
                      <div className={`p-5 rounded-2xl border space-y-4 shadow-sm transition-all ${isDark ? "bg-zinc-950/40 border-blue-900/40 hover:border-blue-900/60" : "bg-blue-50/25 border-blue-100 hover:border-blue-200"}`}>
                         <div className="flex items-center justify-between flex-wrap gap-2">
                            <h4 className={`font-extrabold text-sm sm:text-base flex items-center gap-2 text-blue-600 dark:text-blue-400`}>
-                              <Github className="w-5 h-5 text-zinc-900 dark:text-white shrink-0" />
+                              <Github className={`w-5 h-5 shrink-0 ${gistToken ? 'text-emerald-500 animate-pulse' : 'text-zinc-900 dark:text-white'}`} />
                               GitHub Gist Cloud (Private)
                            </h4>
                            <span className={`text-[10px] font-mono px-2 py-0.5 rounded-full uppercase tracking-wider font-semibold border ${
@@ -19367,7 +18979,7 @@ const exportChatResponseToPdf = async () => {
                       <div>
                          <h3 className="text-sm font-extrabold">
                             {deviceVaultModal.status === 'unlocked'
-                               ? t('Show View — Kyçat e NoteBook3', 'Show View — NoteBook3 Keys')
+                               ? t('Show View — Kyçat e NoteBook 3', 'Show View — NoteBook 3 Keys')
                                : t('Leje Sigurie e Telefonit', 'Phone Security Permission')}
                          </h3>
                          <p className={`text-[11px] ${isDark ? 'text-zinc-400' : 'text-zinc-500'}`}>
@@ -19390,8 +19002,8 @@ const exportChatResponseToPdf = async () => {
                          </p>
                          <p>
                             {t(
-                               'Për të shfaqur kyçat e NoteBook3 (PIN/Password, Firebase, GitHub Gist), së pari duhet të aprovoni sigurinë e telefonit (PIN, Password, Gjurmë Gishti ose Pattern sipas kyçit të vendosur në pajisjen tuaj).',
-                               'To view NoteBook3 keys (PIN/Password, Firebase, GitHub Gist), first authenticate with your phone lock (PIN, Password, Fingerprint, or Pattern).'
+                               'Për të shfaqur kyçat e NoteBook 3 (PIN/Password, Firebase, GitHub Gist), së pari duhet të aprovoni sigurinë e telefonit (PIN, Password, Gjurmë Gishti ose Pattern sipas kyçit të vendosur në pajisjen tuaj).',
+                               'To view NoteBook 3 keys (PIN/Password, Firebase, GitHub Gist), first authenticate with your phone lock (PIN, Password, Fingerprint, or Pattern).'
                             )}
                          </p>
                       </div>
@@ -19554,7 +19166,7 @@ const exportChatResponseToPdf = async () => {
                                }`}>
                                   <div className="flex items-center justify-between mb-1.5">
                                      <span className="text-xs font-extrabold uppercase tracking-wider flex items-center gap-1.5 text-accent-500">
-                                        <Lock className="w-3.5 h-3.5" /> {t('1. NoteBook3 PIN / Password', '1. NoteBook3 PIN / Password')}
+                                        <Lock className="w-3.5 h-3.5" /> {t('1. NoteBook 3 PIN / Password', '1. NoteBook 3 PIN / Password')}
                                      </span>
                                      {savedPin && (
                                         <div className="flex items-center gap-1">
@@ -19835,7 +19447,7 @@ const exportChatResponseToPdf = async () => {
                          <div className="min-w-0 flex-1 space-y-0.5">
                             <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
                                <h3 className="text-sm sm:text-base font-extrabold leading-tight">
-                                  {t('Kalendari Personal NoteBook3', 'Personal Calendar NoteBook3')}
+                                  {t('Kalendari Personal NoteBook 3', 'Personal Calendar NoteBook 3')}
                                </h3>
                                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-mono tabular-nums font-black bg-emerald-500/15 text-emerald-500 border border-emerald-500/30 shrink-0">
                                   <Clock className="w-3 h-3" /> {getLocalHms(liveNow)}
@@ -20120,7 +19732,7 @@ const exportChatResponseToPdf = async () => {
 
                             {/* Link to NoteBook3 Document */}
                             <div>
-                               <label className="text-[10px] font-bold uppercase tracking-wider text-zinc-500 block mb-1">{t('Lidh me Dokument NoteBook3 (Opsionale)', 'Link to NoteBook3 Document (Optional)')}</label>
+                               <label className="text-[10px] font-bold uppercase tracking-wider text-zinc-500 block mb-1">{t('Lidh me Dokument NoteBook 3 (Opsionale)', 'Link to NoteBook 3 Document (Optional)')}</label>
                                <select
                                   value={eventForm.linkedDocId}
                                   onChange={(e) => setEventForm(prev => ({ ...prev, linkedDocId: e.target.value }))}
@@ -20337,7 +19949,7 @@ const exportChatResponseToPdf = async () => {
                                               </div>
                                            </div>
                                            <div className="flex items-center gap-1 shrink-0">
-                                              <button type="button" onClick={() => handleCreateNoteFromEvent(ev)} title={t('Hap / Krijo shënim në NoteBook3', 'Open / Create NoteBook3 note')} className="p-1.5 rounded-lg hover:bg-accent-500/15 text-accent-500">
+                                              <button type="button" onClick={() => handleCreateNoteFromEvent(ev)} title={t('Hap / Krijo shënim në NoteBook 3', 'Open / Create NoteBook 3 note')} className="p-1.5 rounded-lg hover:bg-accent-500/15 text-accent-500">
                                                  <FileText className="w-3.5 h-3.5" />
                                               </button>
                                               <button type="button" onClick={() => exportSingleEventToDeviceCalendar(ev)} title={t('Dërgo në Kalendarin e Pajisjes (.ics)', 'Send to Device Calendar (.ics)')} className="p-1.5 rounded-lg hover:bg-emerald-500/15 text-emerald-500">
@@ -20434,7 +20046,7 @@ const exportChatResponseToPdf = async () => {
                                            </div>
                                         </div>
                                         <div className="flex items-center gap-1 shrink-0">
-                                           <button type="button" onClick={() => handleCreateNoteFromEvent(ev)} title={t('Shënim NoteBook3', 'NoteBook3 Note')} className="p-1.5 rounded-lg hover:bg-accent-500/15 text-accent-500"><FileText className="w-3.5 h-3.5" /></button>
+                                           <button type="button" onClick={() => handleCreateNoteFromEvent(ev)} title={t('Shënim NoteBook 3', 'NoteBook 3 Note')} className="p-1.5 rounded-lg hover:bg-accent-500/15 text-accent-500"><FileText className="w-3.5 h-3.5" /></button>
                                            <button type="button" onClick={() => startEditCalendarEvent(ev)} className="p-1.5 rounded-lg hover:bg-zinc-500/15 text-zinc-400"><Edit className="w-3.5 h-3.5" /></button>
                                            <button type="button" onClick={() => deleteCalendarEvent(ev.id)} className="p-1.5 rounded-lg bg-red-500/10 hover:bg-red-600 text-red-500 hover:text-white transition-colors"><Trash2 className="w-3.5 h-3.5" /></button>
                                         </div>
@@ -20620,8 +20232,8 @@ const exportChatResponseToPdf = async () => {
                                </h4>
                                <p className="text-[11px] text-zinc-400 leading-relaxed">
                                   {t(
-                                     'NoteBook3 nuk lexon të dhënat private të kalendarit tuaj dhe nuk lidhet me Google Calendar. Mund të hapni aplikacionin vendas të kalendarit të telefonit ose të eksportoni takimet lokalisht në format (.ics / .json).',
-                                     'NoteBook3 never reads your private phone calendar records and never uses Google Calendar. Launch your local phone calendar app or export local (.ics / .json) events.'
+                                     'NoteBook 3 nuk lexon të dhënat private të kalendarit tuaj dhe nuk lidhet me Google Calendar. Mund të hapni aplikacionin vendas të kalendarit të telefonit ose të eksportoni takimet lokalisht në format (.ics / .json).',
+                                     'NoteBook 3 never reads your private phone calendar records and never uses Google Calendar. Launch your local phone calendar app or export local (.ics / .json) events.'
                                   )}
                                </p>
                                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
@@ -20726,7 +20338,7 @@ const exportChatResponseToPdf = async () => {
              <div className={`max-w-2xl w-full max-w-[calc(100vw-24px)] max-h-[88dvh] flex flex-col rounded-2xl shadow-2xl border ${isDark ? "bg-zinc-900 border-zinc-700" : "bg-white border-zinc-300"}`}>
                 <div className={`flex justify-between items-center p-4 sm:p-5 border-b ${isDark ? "border-zinc-800" : "border-zinc-200"}`}>
                    <h3 className={`text-lg font-bold flex items-center gap-2 ${textColor}`}>
-                      <Github className="w-5 h-5 text-zinc-900 dark:text-white shrink-0" /> GitHub Gist
+                      <Github className={`w-5 h-5 shrink-0 ${gistToken ? 'text-emerald-500 animate-pulse' : 'text-zinc-900 dark:text-white'}`} /> GitHub Gist
                    </h3>
                    <button onClick={() => setGistViewerModal(false)} className="p-1.5 rounded-lg bg-red-500/15 text-red-500 hover:text-white hover:bg-red-600 transition-colors">
                       <X className="w-5 h-5"/>
@@ -20898,7 +20510,7 @@ const exportChatResponseToPdf = async () => {
                      }`}
                   >
                      <div className="p-3 rounded-xl bg-emerald-500/10 text-emerald-500 group-hover:bg-emerald-500 group-hover:text-white transition-all">
-                        <Cloud className="w-6 h-6" />
+                        <Cloud className={`w-6 h-6 ${user ? 'animate-pulse' : ''}`} />
                      </div>
                      <div className="flex-1 min-w-0">
                         <div className="text-sm font-extrabold flex items-center gap-1.5">
@@ -20913,19 +20525,7 @@ const exportChatResponseToPdf = async () => {
                   <button
                      onClick={async () => {
                         setShowCloudSelectionModal(false);
-                        setOnlineView('gist');
-                        setSelectedOnlineDoc(null);
-                        setOnlineSelectedLabel(null);
-                        setIsOnlineEditing(false);
-                        if (gistId) {
-                           await viewGistContent(undefined, false);
-                        } else {
-                           const curDocs = latestDocsRef.current.length > 0 ? latestDocsRef.current : documents;
-                           setOnlineBlueText(latestBlueTextRef.current);
-                           setOnlineSecretList(latestSecretListRef.current);
-                           setOnlineCustomLabels(mergeAllLabels(latestCustomLabelsRef.current, [], curDocs));
-                           setOnlineNotesColor(latestNotesColorRef.current);
-                        }
+                        await openGistDashboard('lists');
                      }}
                      className={`w-full flex items-center gap-4 p-4 rounded-xl border text-left transition-all active:scale-[0.98] group ${
                         isDark 
@@ -20933,12 +20533,15 @@ const exportChatResponseToPdf = async () => {
                            : "bg-zinc-50/50 hover:bg-zinc-50 border-zinc-200 hover:border-blue-500/50"
                      }`}
                   >
-                     <div className="p-3 rounded-xl bg-blue-500/10 text-blue-500 group-hover:bg-blue-500 group-hover:text-white transition-all">
-                        <Github className="w-6 h-6" />
+                     <div className={`p-3 rounded-xl transition-all ${gistToken ? 'bg-emerald-500/15 text-emerald-500 group-hover:bg-emerald-500 group-hover:text-white' : 'bg-blue-500/10 text-blue-500 group-hover:bg-blue-500 group-hover:text-white'}`}>
+                        <Github className={`w-6 h-6 ${gistToken ? 'animate-pulse' : ''}`} />
                      </div>
                      <div className="flex-1 min-w-0">
                         <div className="text-sm font-extrabold flex items-center gap-1.5">
                            GitHub Gist (Private)
+                           {gistToken && (
+                              <span className="text-[9px] font-extrabold px-1.5 py-0.5 rounded-full bg-emerald-500/10 text-emerald-500 group-hover:bg-emerald-500/20">{t('Aktiv', 'Active')}</span>
+                           )}
                         </div>
                         <p className={`text-[11px] mt-0.5 leading-relaxed ${isDark ? "text-zinc-500" : "text-zinc-400"}`}>
                            {t('Ruani shënimet tuaja në Gist privat (scope: gist, llogari e veçantë nga Firebase).', 'Save your notes to a private GitHub Gist (gist scope only, separate from Firebase).')}
@@ -21165,8 +20768,8 @@ const exportChatResponseToPdf = async () => {
                            </div>
                            <p className={`${isDark ? "text-zinc-400" : "text-zinc-600"} text-xs`}>
                               {t(
-                                 "Aplikacioni NoteBook3 përfshin një strukturë të plotë PWA të ndërtuar me plugin-in `vite-plugin-pwa`. Kjo i lejon aplikacionit të instalohet direkt në telefon ose PC pa patur nevojë për dyqane aplikacionesh (App Stores), duke ruajtur të gjitha skedarët në mënyrë offline.",
-                                 "NoteBook3 includes a full PWA structure powered by `vite-plugin-pwa`. This allows installing the app directly to your phone or PC without needing App Stores, caching all assets for continuous offline usage."
+                                 "Aplikacioni NoteBook 3 përfshin një strukturë të plotë PWA të ndërtuar me plugin-in `vite-plugin-pwa`. Kjo i lejon aplikacionit të instalohet direkt në telefon ose PC pa patur nevojë për dyqane aplikacionesh (App Stores), duke ruajtur të gjitha skedarët në mënyrë offline.",
+                                 "NoteBook 3 includes a full PWA structure powered by `vite-plugin-pwa`. This allows installing the app directly to your phone or PC without needing App Stores, caching all assets for continuous offline usage."
                               )}
                            </p>
                         </div>
@@ -21178,8 +20781,8 @@ const exportChatResponseToPdf = async () => {
                               </span>
                               <p className={`${isDark ? "text-zinc-400" : "text-zinc-500"} text-[11px]`}>
                                  {t(
-                                    "Cachon të gjithë kodin burimor, imazhet dhe stilet në memorien e shfletuesit. Ju mund të hapni NoteBook3 dhe të shkruani shënime plotësisht pa internet (Offline).",
-                                    "Caches code assets, images, and styles in your browser cache. You can launch NoteBook3 and manage notes completely offline."
+                                    "Cachon të gjithë kodin burimor, imazhet dhe stilet në memorien e shfletuesit. Ju mund të hapni NoteBook 3 dhe të shkruani shënime plotësisht pa internet (Offline).",
+                                    "Caches code assets, images, and styles in your browser cache. You can launch NoteBook 3 and manage notes completely offline."
                                  )}
                               </p>
                            </div>
@@ -21278,8 +20881,8 @@ const exportChatResponseToPdf = async () => {
                            </div>
                            <p className={`${isDark ? "text-zinc-400" : "text-zinc-600"} text-xs`}>
                               {t(
-                                 "NoteBook3 është i përgatitur të ndërtohet si një aplikacion native për Android përmes teknologjisë Capacitor. Kjo siguron qasje në API-të vendase të pajisjes me performancë maksimale.",
-                                 "NoteBook3 is prepared to be built as a native Android app via Capacitor. This ensures access to native device APIs with maximum performance."
+                                 "NoteBook 3 është i përgatitur të ndërtohet si një aplikacion native për Android përmes teknologjisë Capacitor. Kjo siguron qasje në API-të vendase të pajisjes me performancë maksimale.",
+                                 "NoteBook 3 is prepared to be built as a native Android app via Capacitor. This ensures access to native device APIs with maximum performance."
                               )}
                            </p>
                         </div>
@@ -21571,7 +21174,7 @@ const exportChatResponseToPdf = async () => {
                      <img src="/pwa-192x192.png" alt="NoteBook3" className="w-9 h-9 rounded-xl shadow-md border border-blue-500/30 shrink-0 object-cover" />
                      <div className="min-w-0">
                         <h3 className="text-sm sm:text-base font-extrabold truncate flex items-center gap-2">
-                           {t('Rreth NoteBook3 & Privatësia', 'About NoteBook3 & Privacy')}
+                           {t('Rreth NoteBook 3 & Privatësia', 'About NoteBook 3 & Privacy')}
                            <span className="px-2 py-0.5 rounded-full text-[10px] font-mono font-black bg-emerald-500/15 text-emerald-500 border border-emerald-500/30">v{APP_VERSION}</span>
                         </h3>
                         <p className={`text-[11px] truncate ${isDark ? 'text-zinc-400' : 'text-zinc-500'}`}>
@@ -21613,12 +21216,12 @@ const exportChatResponseToPdf = async () => {
                      <div className="space-y-3">
                         <div className={`p-3.5 rounded-2xl border space-y-2 ${isDark ? 'bg-zinc-950/70 border-zinc-800' : 'bg-zinc-50 border-zinc-200'}`}>
                            <div className="font-extrabold text-sm text-emerald-500 flex items-center gap-2">
-                              <FileText className="w-4 h-4" /> NoteBook3 — {t('Fletore Profesionale & Kalendar Personal', 'Professional Grid Notebook & Personal Calendar')}
+                              <FileText className="w-4 h-4" /> NoteBook 3 — {t('Fletore Profesionale & Kalendar Personal', 'Professional Grid NoteBook 3 & Personal Calendar')}
                            </div>
                            <p className={isDark ? 'text-zinc-300' : 'text-zinc-600'}>
                               {t(
-                                 'NoteBook3 është aplikacion offline-first për tabela, lista pune, llogaritje automatike, shënime sekrete me bllokim PIN/Biometri, kalendar personal me zile dhe sinkronizim sipas dëshirës në Firebase Cloud dhe GitHub Gist.',
-                                 'NoteBook3 is an offline-first workspace for structured grid notes, automated calculations, device-locked Secrets vault, personal alarm calendar, and optional Firebase Cloud / GitHub Gist sync.'
+                                 'NoteBook 3 është aplikacion offline-first për tabela, lista pune, llogaritje automatike, shënime sekrete me bllokim PIN/Biometri, kalendar personal me zile dhe sinkronizim sipas dëshirës në Firebase Cloud dhe GitHub Gist.',
+                                 'NoteBook 3 is an offline-first workspace for structured grid notes, automated calculations, device-locked Secrets vault, personal alarm calendar, and optional Firebase Cloud / GitHub Gist sync.'
                               )}
                            </p>
                         </div>
@@ -21635,7 +21238,7 @@ const exportChatResponseToPdf = async () => {
                            </p>
                            <ul className={`list-disc pl-4 space-y-1 ${isDark ? 'text-zinc-300' : 'text-zinc-600'}`}>
                               <li>
-                                 <strong className={isDark ? 'text-white' : 'text-zinc-900'}>Genti83</strong> — {t('Ideatori i projektit, koncepti, arkitektura funksionale dhe struktura e aplikacionit NoteBook3.', 'Project creator, ideas, functional concept, and application structure of NoteBook3.')}
+                                 <strong className={isDark ? 'text-white' : 'text-zinc-900'}>Genti83</strong> — {t('Ideatori i projektit, koncepti, arkitektura funksionale dhe struktura e aplikacionit NoteBook 3.', 'Project creator, ideas, functional concept, and application structure of NoteBook 3.')}
                               </li>
                               <li>
                                  <strong className={isDark ? 'text-white' : 'text-zinc-900'}>Gemini Studio</strong> — {t('Bashkëpunim teknik në hartimin, kodimin dhe strukturimin e projektit.', 'Technical collaboration in drafting, coding, and structuring the project.')}
@@ -21649,8 +21252,8 @@ const exportChatResponseToPdf = async () => {
                            </div>
                            <p className={isDark ? 'text-zinc-300' : 'text-zinc-600'}>
                               {t(
-                                 'Genti83 është pronari dhe publikuesi i vetëm ligjor i aplikacionit NoteBook3 në Google Play Console dhe është plotësisht përgjegjës për publikimin, përditësimet dhe pajtueshmërinë ligjore. Ky seksion nuk ruan dhe nuk ekspozon asnjë adresë personale e-maili ose llogari private.',
-                                 'Genti83 is the sole owner and legal publisher of NoteBook3 on Google Play Console and assumes full responsibility for store publication, updates, and legal compliance. No personal email addresses or private studio links are exposed here.'
+                                 'Genti83 është pronari dhe publikuesi i vetëm ligjor i aplikacionit NoteBook 3 në Google Play Console dhe është plotësisht përgjegjës për publikimin, përditësimet dhe pajtueshmërinë ligjore. Ky seksion nuk ruan dhe nuk ekspozon asnjë adresë personale e-maili ose llogari private.',
+                                 'Genti83 is the sole owner and legal publisher of NoteBook 3 on Google Play Console and assumes full responsibility for store publication, updates, and legal compliance. No personal email addresses or private studio links are exposed here.'
                               )}
                            </p>
                         </div>
@@ -21694,9 +21297,9 @@ const exportChatResponseToPdf = async () => {
                            type="button"
                            onClick={() => {
                               const policyText = t(
-                                 `NoteBook3 (com.notebook3.app) v${APP_VERSION} — Publikues: Genti83 (në bashkëpunim me Gemini Studio). Politikë Privatësie: Offline-First, zero reklama/gjurmues, zero READ_CALENDAR ose MANAGE_EXTERNAL_STORAGE. Sinkronizimi Firebase Cloud dhe GitHub Gist privat (vetëm scope gist) kërkojnë pëlqim paraprak me përdorues të veçantë, me të drejtë të plotë për fshirje të dhënash (Settings -> App Reset).`,
-                                 `NoteBook3 (com.notebook3.app) v${APP_VERSION} — Publisher: Genti83 (in collaboration with Gemini Studio). Privacy Policy: Offline-First, zero ads/trackers, no READ_CALENDAR or MANAGE_EXTERNAL_STORAGE. Optional Firebase Cloud and private GitHub Gist (gist-only scope) require explicit prior consent with separate user accounts, plus full data deletion via Settings -> App Reset.`,
-                                 `NoteBook3 (com.notebook3.app) v${APP_VERSION} — Εκδότης: Genti83 (σε συνεργασία με Gemini Studio). Πολιτική Απορρήτου: Offline-First, μηδέν διαφημίσεις/ιχνηλάτες, χωρίς READ_CALENDAR ή MANAGE_EXTERNAL_STORAGE. Το Firebase Cloud και το ιδιωτικό GitHub Gist (μόνο scope gist) απαιτούν ρητή συγκατάθεση με ξεχωριστούς λογαριασμούς, με πλήρη διαγραφή δεδομένων (Ρυθμίσεις -> Επαναφορά).`
+                                 `NoteBook 3 (com.notebook3.app) v${APP_VERSION} — Publikues: Genti83 (në bashkëpunim me Gemini Studio). Politikë Privatësie: Offline-First, zero reklama/gjurmues, zero READ_CALENDAR ose MANAGE_EXTERNAL_STORAGE. Sinkronizimi Firebase Cloud dhe GitHub Gist privat (vetëm scope gist) kërkojnë pëlqim paraprak me përdorues të veçantë, me të drejtë të plotë për fshirje të dhënash (Settings -> App Reset).`,
+                                 `NoteBook 3 (com.notebook3.app) v${APP_VERSION} — Publisher: Genti83 (in collaboration with Gemini Studio). Privacy Policy: Offline-First, zero ads/trackers, no READ_CALENDAR or MANAGE_EXTERNAL_STORAGE. Optional Firebase Cloud and private GitHub Gist (gist-only scope) require explicit prior consent with separate user accounts, plus full data deletion via Settings -> App Reset.`,
+                                 `NoteBook 3 (com.notebook3.app) v${APP_VERSION} — Εκδότης: Genti83 (σε συνεργασία με Gemini Studio). Πολιτική Απορρήτου: Offline-First, μηδέν διαφημίσεις/ιχνηλάτες, χωρίς READ_CALENDAR ή MANAGE_EXTERNAL_STORAGE. Το Firebase Cloud και το ιδιωτικό GitHub Gist (μόνο scope gist) απαιτούν ρητή συγκατάθεση με ξεχωριστούς λογαριασμούς, με πλήρη διαγραφή δεδομένων (Ρυθμίσεις -> Επαναφορά).`
                               );
                               navigator.clipboard.writeText(policyText);
                               showToast(t('✓ Politika e Privatësisë u kopjua!', '✓ Privacy Policy copied!'));
@@ -21946,7 +21549,7 @@ const exportChatResponseToPdf = async () => {
           <div className="w-16 h-16 rounded-full bg-accent-500/10 flex items-center justify-center mb-6">
               <Lock className="w-8 h-8 text-accent-500" />
           </div>
-          <h2 className="text-2xl font-bold mb-2">{t('Blloku i Kyçur', 'Notepad Locked')}</h2>
+          <h2 className="text-2xl font-bold mb-2">{t('NoteBook 3 i Kyçur', 'NoteBook 3 Locked')}</h2>
           <p className={`text-sm text-center mb-6 ${isDark ? "text-zinc-400" : "text-zinc-500"}`}>
              {t('Ju lutem futni kodin Password ose PIN për të vazhduar.', 'Please enter Password or PIN to continue.')}
           </p>
@@ -22051,7 +21654,7 @@ const exportChatResponseToPdf = async () => {
                  <button 
                    onClick={() => setShowOptionsMenu(!showOptionsMenu)}
                    className={`w-9 h-9 flex items-center justify-center rounded-xl transition-all active:scale-95 ${isDark ? "bg-zinc-700 hover:bg-zinc-600 text-white shadow-md font-bold" : "bg-zinc-200 hover:bg-zinc-300 text-zinc-900 shadow-md font-bold"}`}
-                   title={t("Opsionet e Bllokut", "Notepad Options")}
+                   title={t("Opsionet e NoteBook 3", "NoteBook 3 Options")}
                  >
                    <Settings className="w-4 h-4" />
                  </button>
@@ -22067,7 +21670,7 @@ const exportChatResponseToPdf = async () => {
                                    <Settings className="w-4 h-4" />
                                 </div>
                                 <div>
-                                   <h3 className="text-sm font-extrabold tracking-tight">{t('Cilësimet & Menaxhimi NoteBook3', 'NoteBook3 Settings & Management')}</h3>
+                                   <h3 className="text-sm font-extrabold tracking-tight">{t('Cilësimet & Menaxhimi NoteBook 3', 'NoteBook 3 Settings & Management')}</h3>
                                    <p className={`text-[11px] ${isDark ? 'text-zinc-400' : 'text-zinc-500'}`}>{t('Organizimi, siguria, tabela & mirëmbajtja e të dhënave', 'Organization, security, grid defaults & maintenance')}</p>
                                 </div>
                              </div>
@@ -22217,7 +21820,7 @@ const exportChatResponseToPdf = async () => {
                              }}
                              className={`flex items-center gap-3 px-4 py-2.5 text-sm text-left font-bold text-amber-500 transition-colors hover:bg-amber-500 hover:text-black`}
                           >
-                             <Lock className="w-4 h-4 shrink-0" /> {t('Kyç Bllokun Menjëherë', 'Lock Notepad Now')}
+                             <Lock className="w-4 h-4 shrink-0" /> {t('Kyç NoteBook 3 Menjëherë', 'Lock NoteBook 3 Now')}
                           </button>
                        )}
                        <button
@@ -22466,7 +22069,7 @@ const exportChatResponseToPdf = async () => {
                   }`}
                   title={t("Zgjidhni platformën Cloud Firebase ose GitHub Gist", "Choose Firebase or GitHub Gist Cloud")}
                 >
-                  <Cloud className="w-3.5 h-3.5 shrink-0" /> CLOUD
+                  <Cloud className={`w-3.5 h-3.5 shrink-0 ${user || gistToken ? 'animate-pulse' : ''}`} /> CLOUD
                 </button>
                 <button 
                    onClick={() => setAiChatModal(true)} 

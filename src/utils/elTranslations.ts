@@ -150,13 +150,13 @@ export const EL_TRANSLATIONS: Record<string, string> = {
   'Close Guide': 'Κλείσιμο Οδηγού',
   'Open GitHub': 'Άνοιγμα GitHub',
   'New Online List': 'Νέα Online Λίστα',
-  'NoteBook3 Note': 'Σημείωση NoteBook3',
+  'NoteBook 3 Note': 'Σημείωση NoteBook 3',
   'Calendar Appointment / Note': 'Ραντεβού / Σημείωση Ημερολογίου',
   'Calendar': 'Ημερολόγιο',
   'Calendar Backup': 'Αντίγραφο Ημερολογίου',
   'Agenda': 'Ατζέντα',
   'Alarms': 'Ξυπνητήρια',
-  'Personal Calendar NoteBook3': 'Προσωπικό Ημερολόγιο NoteBook3',
+  'Personal Calendar NoteBook 3': 'Προσωπικό Ημερολόγιο NoteBook 3',
   'Synced with device clock': 'Συγχρονισμένο με το ρολόι συσκευής',
   'Alarms Muted': 'Ξυπνητήρια σε Σίγαση',
   'Open device local Calendar app (no Google)': 'Άνοιγμα τοπικού Ημερολογίου συσκευής (χωρίς Google)',
@@ -194,7 +194,7 @@ export const EL_TRANSLATIONS: Record<string, string> = {
   'Gentle': 'Απαλός',
   'Test tone': 'Δοκιμή ήχου',
   'Pick song / audio from phone storage': 'Επιλογή τραγουδιού / ήχου από τη συσκευή',
-  'Link to NoteBook3 Document (Optional)': 'Σύνδεση με Έγγραφο NoteBook3 (Προαιρετικό)',
+  'Link to NoteBook 3 Document (Optional)': 'Σύνδεση με Έγγραφο NoteBook 3 (Προαιρετικό)',
   '— No linked document —': '— Κανένα συνδεδεμένο έγγραφο —',
   'Save to Calendar': 'Αποθήκευση στο Ημερολόγιο',
   'Active alarms': 'Ενεργά ξυπνητήρια',
@@ -202,7 +202,7 @@ export const EL_TRANSLATIONS: Record<string, string> = {
   'Tap to jump quickly to any Month & Year': 'Πατήστε για γρήγορη μετάβαση σε Μήνα & Έτος',
   'Add here': 'Προσθήκη εδώ',
   'No events or notes for this date. Click "Add here" to schedule one.': 'Δεν υπάρχουν συμβάντα ή σημειώσεις για αυτή την ημερομηνία. Πατήστε "Προσθήκη εδώ" για να προγραμματίσετε.',
-  'Open / Create NoteBook3 note': 'Άνοιγμα / Δημιουργία σημείωσης NoteBook3',
+  'Open / Create NoteBook 3 note': 'Άνοιγμα / Δημιουργία σημείωσης NoteBook 3',
   'Send to Device Calendar (.ics)': 'Αποστολή στο Ημερολόγιο Συσκευής (.ics)',
   'Search events or notes...': 'Αναζήτηση συμβάντων ή σημειώσεων...',
   'Export Agenda as Note': 'Εξαγωγή Ατζέντας ως Σημείωση',
@@ -221,7 +221,7 @@ export const EL_TRANSLATIONS: Record<string, string> = {
   'Notifications Blocked — Tap for Guide & Local Alarm': 'Ειδοποιήσεις Αποκλεισμένες — Πατήστε για Οδηγό & Τοπικό Ξυπνητήρι',
   'Enable System Notification Permission': 'Ενεργοποίηση Άδειας Ειδοποιήσεων Συστήματος',
   'Device Calendar & Backup Tools (100% Private)': 'Εργαλεία Ημερολογίου & Αντιγράφων Συσκευής (100% Ιδιωτικά)',
-  'NoteBook3 never reads your private phone calendar records and never uses Google Calendar. Launch your local phone calendar app or export local (.ics / .json) events.': 'Το NoteBook3 δεν διαβάζει ποτέ τα ιδιωτικά αρχεία ημερολογίου σας και δεν χρησιμοποιεί Google Calendar. Ανοίξτε το τοπικό ημερολόγιο ή εξάγετε συμβάντα (.ics / .json).',
+  'NoteBook 3 never reads your private phone calendar records and never uses Google Calendar. Launch your local phone calendar app or export local (.ics / .json) events.': 'Το NoteBook 3 δεν διαβάζει ποτέ τα ιδιωτικά αρχεία ημερολογίου σας και δεν χρησιμοποιεί Google Calendar. Ανοίξτε το τοπικό ημερολόγιο ή εξάγετε συμβάντα (.ics / .json).',
   'Open Local Phone Calendar': 'Άνοιγμα Τοπικού Ημερολογίου Τηλεφώνου',
   '✓ All events exported (.ics)!': '✓ Όλα τα συμβάντα εξήχθησαν (.ics)!',
   'Export All (.ics)': 'Εξαγωγή Όλων (.ics)',
@@ -268,7 +268,7 @@ export const EL_TRANSLATIONS: Record<string, string> = {
   'Field / Event': 'Πεδίο / Συμβάν',
   'Time & Date': 'Ώρα & Ημερομηνία',
   'Details / Note': 'Λεπτομέρειες / Σημείωση',
-  '✓ Meeting note created in NoteBook3!': '✓ Η σημείωση συνάντησης δημιουργήθηκε στο NoteBook3!',
+  '✓ Meeting note created in NoteBook 3!': '✓ Η σημείωση συνάντησης δημιουργήθηκε στο NoteBook 3!',
   'No completed events to clear.': 'Δεν υπάρχουν ολοκληρωμένα συμβάντα προς εκκαθάριση.',
   'Clear Completed Events?': 'Εκκαθάριση Ολοκληρωμένων Συμβάντων;',
   'Calendar export failed.': 'Η εξαγωγή ημερολογίου απέτυχε.',
@@ -278,10 +278,10 @@ export const EL_TRANSLATIONS: Record<string, string> = {
   'Full Calendar Report': 'Πλήρης Αναφορά Ημερολογίου',
   'Date & Time': 'Ημερομηνία & Ώρα',
   'Appointment': 'Ραντεβού',
-  '🔔 NoteBook3 · Notifications Active': '🔔 NoteBook3 · Ειδοποιήσεις Ενεργές',
+  '🔔 NoteBook 3 · Notifications Active': '🔔 NoteBook 3 · Ειδοποιήσεις Ενεργές',
   'System notification permission is now active!': 'Η άδεια ειδοποιήσεων συστήματος είναι πλέον ενεργή!',
   '✓ System notification permission enabled!': '✓ Η άδεια ειδοποιήσεων συστήματος ενεργοποιήθηκε!',
-  'Permission denied. Enable it in Settings > Apps > NoteBook3 > Notifications.': 'Η άδεια απορρίφθηκε. Ενεργοποιήστε την στις Ρυθμίσεις > Εφαρμογές > NoteBook3 > Ειδοποιήσεις.',
+  'Permission denied. Enable it in Settings > Apps > NoteBook 3 > Notifications.': 'Η άδεια απορρίφθηκε. Ενεργοποιήστε την στις Ρυθμίσεις > Εφαρμογές > NoteBook 3 > Ειδοποιήσεις.',
   'Could not open native notification request.': 'Αδυναμία ανοίγματος αιτήματος ειδοποιήσεων συστήματος.',
   '🔔 In-app sound & vibration alarms are active!': '🔔 Τα ξυπνητήρια ήχου & δόνησης εντός εφαρμογής είναι ενεργά!',
   'Calendar notifications and alarms are ready!': 'Οι ειδοποιήσεις και τα ξυπνητήρια Ημερολογίου είναι έτοιμα!',
@@ -289,8 +289,8 @@ export const EL_TRANSLATIONS: Record<string, string> = {
   'Preview frame blocks browser popups; in-app audio alarms work normally.': 'Το πλαίσιο προεπισκόπησης μπλοκάρει αναδυόμενα· τα ηχητικά ξυπνητήρια εντός εφαρμογής λειτουργούν κανονικά.',
   'Browser notifications are blocked. Allow them in site permissions, or use in-app audio alarms.': 'Οι ειδοποιήσεις προγράμματος περιήγησης είναι αποκλεισμένες. Επιτρέψτε τις στις άδειες ή χρησιμοποιήστε ηχητικά ξυπνητήρια.',
   'Could not request notifications; in-app alarms remain active.': 'Αδυναμία αιτήματος ειδοποιήσεων· τα ξυπνητήρια εντός εφαρμογής παραμένουν ενεργά.',
-  'NoteBook3 Agenda': 'Ατζέντα NoteBook3',
-  'Opened from NoteBook3 Personal Calendar': 'Άνοιξε από το Προσωπικό Ημερολόγιο NoteBook3',
+  'NoteBook 3 Agenda': 'Ατζέντα NoteBook 3',
+  'Opened from NoteBook 3 Personal Calendar': 'Άνοιξε από το Προσωπικό Ημερολόγιο NoteBook 3',
   'device-agenda': 'atzenta-syskevis',
   '📅 Opening phone local Calendar...': '📅 Άνοιγμα τοπικού Ημερολογίου τηλεφώνου...',
   '📅 No non-Google local calendar app found; agenda (.ics) launched!': '📅 Δεν βρέθηκε τοπικό ημερολόγιο εκτός Google· άνοιξε η ατζέντα (.ics)!',
@@ -310,10 +310,10 @@ export const EL_TRANSLATIONS: Record<string, string> = {
   'Document': 'Έγγραφο',
   '[Image could not be rendered]': '[Η εικόνα δεν μπόρεσε να αποδοθεί]',
   'Archive PDF': 'Αρχείο PDF',
-  'Full NoteBook3 Archive': 'Πλήρες Αρχείο NoteBook3',
+  'Full NoteBook 3 Archive': 'Πλήρες Αρχείο NoteBook 3',
   'Archive TXT': 'Αρχείο TXT',
   'Archive CSV': 'Αρχείο CSV',
-  'Backup for NoteBook3': 'Αντίγραφο για NoteBook3',
+  'Backup for NoteBook 3': 'Αντίγραφο για NoteBook 3',
   'No password is currently set.': 'Δεν έχει οριστεί κωδικός πρόσβασης.',
   'Password removed from this device.': 'Ο κωδικός αφαιρέθηκε από αυτή τη συσκευή.',
   'Reset all app data?': 'Επαναφορά όλων των δεδομένων εφαρμογής;',
@@ -346,7 +346,7 @@ export const EL_TRANSLATIONS: Record<string, string> = {
   'Online · Connected to Firebase': 'Online · Συνδεδεμένο στο Firebase',
   'Not connected online': 'Μη συνδεδεμένο online',
   'Refresh data': 'Ανανέωση δεδομένων',
-  'Notebook Lists': 'Λίστες Σημειώσεων',
+  'NoteBook 3 Lists': 'Λίστες NoteBook 3',
   'Text Notes': 'Σημειώσεις Κειμένου',
   'Secrets': 'Μυστικά',
   'Trash': 'Κάδος',
@@ -362,7 +362,7 @@ export const EL_TRANSLATIONS: Record<string, string> = {
   'Restore all': 'Επαναφορά όλων',
   'No online documents found.': 'Δεν βρέθηκαν online έγγραφα.',
   'No online documents found in Gist.': 'Δεν βρέθηκαν online έγγραφα στο Gist.',
-  'Open this list in Notepad': 'Άνοιγμα αυτής της λίστας στο Notepad',
+  'Open this list in NoteBook 3': 'Άνοιγμα αυτής της λίστας στο NoteBook 3',
   'Select a Document': 'Επιλέξτε Έγγραφο',
   'Select a document from the list on the left to see online content, edit, or sync.': 'Επιλέξτε ένα έγγραφο από τη λίστα αριστερά για προβολή, επεξεργασία ή συγχρονισμό.',
   'Tags (e.g. work, personal)': 'Ετικέτες (π.χ. εργασία, προσωπικά)',
@@ -370,9 +370,9 @@ export const EL_TRANSLATIONS: Record<string, string> = {
   'Save changes directly to Cloud, Firebase & Gist': 'Αποθήκευση αλλαγών απευθείας σε Cloud, Firebase & Gist',
   'Edit online document (syncs directly to Cloud, Firebase & Gist)': 'Επεξεργασία online εγγράφου (συγχρονίζεται με Cloud, Firebase & Gist)',
   'Delete document with PIN': 'Διαγραφή εγγράφου με PIN',
-  'Restore this document to local Notebook': 'Επαναφορά αυτού του εγγράφου στο τοπικό NoteBook',
-  'Open this document in Notepad': 'Άνοιγμα αυτού του εγγράφου στο NoteBook',
-  'Open in Notepad': 'Άνοιγμα στο NoteBook',
+  'Restore this document to local NoteBook 3': 'Επαναφορά αυτού του εγγράφου στο τοπικό NoteBook 3',
+  'Open this document in NoteBook 3': 'Άνοιγμα αυτού του εγγράφου στο NoteBook 3',
+  'Open in NoteBook 3': 'Άνοιγμα στο NoteBook 3',
   'Add Row': 'Προσθήκη Γραμμής',
   'Delete Row': 'Διαγραφή Γραμμής',
   'Add Column': 'Προσθήκη Στήλης',
@@ -393,7 +393,6 @@ export const EL_TRANSLATIONS: Record<string, string> = {
   'Upload local notes to server': 'Μεταφόρτωση τοπικών σημειώσεων στον server',
   'Restore notes locally': 'Επαναφορά σημειώσεων τοπικά',
   'Open this notes pad in main editor': 'Άνοιγμα αυτών των σημειώσεων στον κύριο επεξεργαστή',
-  'Open in Notebook': 'Άνοιγμα στο NoteBook',
   'Write your text notes here...': 'Γράψτε τις σημειώσεις κειμένου σας εδώ...',
   'Secrets list is showing from local storage.': 'Η λίστα μυστικών εμφανίζεται από την τοπική μνήμη.',
   'Secrets Checklist': 'Λίστα Ελέγχου Μυστικών',
@@ -414,7 +413,7 @@ export const EL_TRANSLATIONS: Record<string, string> = {
   'Empty item': 'Κενό στοιχείο',
   'Labels synced with Firebase Cloud, Google Cloud & GitHub Gist.': 'Οι ετικέτες συγχρονίζονται με Firebase Cloud, Google Cloud & GitHub Gist.',
   'Upload Local Labels': 'Μεταφόρτωση Τοπικών Ετικετών',
-  'Restore to Notebook': 'Επαναφορά στο NoteBook',
+  'Restore to NoteBook 3': 'Επαναφορά στο NoteBook 3',
   'Add a new online label...': 'Προσθήκη νέας online ετικέτας...',
   'No labels saved online.': 'Δεν υπάρχουν αποθηκευμένες ετικέτες online.',
   'Delete online label': 'Διαγραφή online ετικέτας',
@@ -431,7 +430,7 @@ export const EL_TRANSLATIONS: Record<string, string> = {
   'linked lists': 'συνδεδεμένες λίστες',
   'Select this item': 'Επιλογή στοιχείου',
   'View details for reference': 'Προβολή λεπτομερειών αναφοράς',
-  'Restore this item to Notebook': 'Επαναφορά στοιχείου στο NoteBook',
+  'Restore this item to NoteBook 3': 'Επαναφορά στοιχείου στο NoteBook 3',
   'Delete permanently from Trash': 'Οριστική διαγραφή από τον Κάδο',
   'Confirm Security Logout': 'Επιβεβαίωση Ασφαλούς Αποσύνδεσης',
   'Attention! You are logging out and disconnecting real-time sync. For the security of your notes, please enter your PIN.': 'Προσοχή! Αποσυνδέεστε και διακόπτεται ο συγχρονισμός σε πραγματικό χρόνο. Για ασφάλεια, εισαγάγετε το PIN σας.',
@@ -506,7 +505,7 @@ export const EL_TRANSLATIONS: Record<string, string> = {
   'Trim Extra Blank Rows in This Document': 'Περικοπή Επιπλέον Κενών Γραμμών στο Έγγραφο',
   'Read-Only Lock': 'Κλείδωμα Μόνο για Ανάγνωση',
   'Prevents accidental cell edits.': 'Αποτρέπει τυχαίες αλλαγές στα κελιά.',
-  'Lock Notepad Now (PIN)': 'Κλείδωμα Σημειωματάριου Τώρα (PIN)',
+  'Lock NoteBook 3 Now (PIN)': 'Κλείδωμα NoteBook 3 Τώρα (PIN)',
   'Clear Tag': 'Εκκαθάριση Ετικέτας',
   'Are you sure you want to delete the list: ': 'Είστε σίγουροι ότι θέλετε να διαγράψετε τη λίστα: ',
   '? This action cannot be undone.': '; Αυτή η ενέργεια δεν μπορεί να αναιρεθεί.',
@@ -523,7 +522,7 @@ export const EL_TRANSLATIONS: Record<string, string> = {
   'Previously linked lists:': 'Προηγουμένως συνδεδεμένες λίστες:',
   'Delete Forever': 'Οριστική Διαγραφή',
   'Permanent Delete from Trash': 'Οριστική Διαγραφή από τον Κάδο',
-  'Secret Notepad Block': 'Μυστικό Μπλοκ Σημειώσεων',
+  'Secret NoteBook 3 Block': 'Μυστικό Μπλοκ NoteBook 3',
   'Save & Sync': 'Αποθήκευση & Συγχρονισμός',
   'Backup JSON': 'Αντίγραφο JSON',
   'No content...': 'Χωρίς περιεχόμενο...',
@@ -591,12 +590,12 @@ export const EL_TRANSLATIONS: Record<string, string> = {
   'Detailed Notes List • AI Preview': 'Λεπτομερής Λίστα Σημειώσεων • Προεπισκόπηση AI',
   'Generated:': 'Δημιουργήθηκε:',
   'No.': 'Αρ.',
-  'NoteBook3 • AI Smart Export Engine': 'NoteBook3 • Έξυπνη Μηχανή Εξαγωγής AI',
+  'NoteBook 3 • AI Smart Export Engine': 'NoteBook 3 • Έξυπνη Μηχανή Εξαγωγής AI',
   'Page 1/1': 'Σελίδα 1/1',
   'Download PDF': 'Λήψη PDF',
   'Download CSV': 'Λήψη CSV',
   'Download TXT': 'Λήψη TXT',
-  'Save & Open in Notebook': 'Αποθήκευση & Άνοιγμα στο NoteBook',
+  'Save & Open in NoteBook 3': 'Αποθήκευση & Άνοιγμα στο NoteBook 3',
   'Full View': 'Πλήρης Προβολή',
   'data rows': 'γραμμές δεδομένων',
   'Logcat Console & System Diagnostics': 'Κονσόλα Logcat & Διαγνωστικά Συστήματος',
@@ -633,7 +632,7 @@ export const EL_TRANSLATIONS: Record<string, string> = {
   'AI Notes Preview': 'Προεπισκόπηση Σημειώσεων AI',
   'Allow & Apply Changes': 'Έγκριση & Εφαρμογή Αλλαγών',
   'Hello! How can I help you?': 'Γεια σας, πώς μπορώ να σας βοηθήσω;',
-  'Hello! I am your AI Assistant. I can analyze your entire current notepad, whatever data you have in it (calculations, work days, names, spray reports, medicines, etc). Ask me to analyze or summarize as you like!': 'Γεια σας, πώς μπορώ να σας βοηθήσω;',
+  'Hello! I am your AI Assistant. I can analyze your entire current NoteBook 3, whatever data you have in it (calculations, work days, names, spray reports, medicines, etc). Ask me to analyze or summarize as you like!': 'Γεια σας, πώς μπορώ να σας βοηθήσω;',
   'Quick Suggestions': 'Γρήγορες Προτάσεις',
   'Analyze all lists and notes, run full calculations, and generate a detailed PDF archive report with tables.': 'Αναλύστε όλες τις λίστες και σημειώσεις, εκτελέστε πλήρεις υπολογισμούς και δημιουργήστε λεπτομερή αναφορά PDF.',
   'Calculate & generate detailed PDF archive': 'Υπολογισμός & δημιουργία λεπτομερούς PDF',
@@ -659,9 +658,6 @@ export const EL_TRANSLATIONS: Record<string, string> = {
   'Advanced Auth →': 'Προχωρημένη Ταυτοποίηση →',
   'Password (min. 6 chars)': 'Κωδικός (τουλ. 6 χαρ.)',
   'Forgot password? (Show View)': 'Ξεχάσατε κωδικό; (Show View)',
-  'Gemini Active Agent (Autopilot)': 'Ενεργός Πράκτορας Gemini (Autopilot)',
-  'Automatic Math & Spelling Completion & Correction': 'Αυτόματη Συμπλήρωση Μαθηματικών & Ορθογραφίας',
-  'Agent is analyzing your notepad online...': 'Ο πράκτορας αναλύει το σημειωματάριό σας online...',
   'Integrated Cloud Gist platform. Your notes are stored in two files:': 'Ενσωματωμένη πλατφόρμα Cloud Gist. Οι σημειώσεις σας αποθηκεύονται σε δύο αρχεία:',
   '(for auto-sync) and': '(για αυτόματο συγχρονισμό) και',
   'as a readable notebook directly in your GitHub profile.': 'ως αναγνώσιμο σημειωματάριο απευθείας στο προφίλ GitHub.',
@@ -676,12 +672,12 @@ export const EL_TRANSLATIONS: Record<string, string> = {
   'Forgot GitHub Gist Password / Token? (Show View)': 'Ξεχάσατε Κωδικό / Token GitHub Gist; (Show View)',
   'Existing Gist ID (Optional)': 'Υπάρχον Gist ID (Προαιρετικό)',
   'Connect & Activate Gist (Sign Up / Login)': 'Σύνδεση & Ενεργοποίηση Gist (Εγγραφή / Σύνδεση)',
-  'Show View — NoteBook3 Keys': 'Show View — Κλειδιά NoteBook3',
+  'Show View — NoteBook 3 Keys': 'Show View — Κλειδιά NoteBook 3',
   'Phone Security Permission': 'Άδεια Ασφαλείας Τηλεφώνου',
   'Verified via device security': 'Επαληθεύτηκε μέσω ασφάλειας συσκευής',
   'Device PIN / Password / Fingerprint / Pattern required': 'Απαιτείται PIN / Κωδικός / Αποτύπωμα / Μοτίβο συσκευής',
   'Mandatory Device Verification': 'Υποχρεωτική Επαλήθευση Συσκευής',
-  'To view NoteBook3 keys (PIN/Password, Firebase, GitHub Gist), first authenticate with your phone lock (PIN, Password, Fingerprint, or Pattern).': 'Για προβολή των κλειδιών NoteBook3 (PIN/Κωδικός, Firebase, GitHub Gist), επαληθευτείτε πρώτα με το κλείδωμα του τηλεφώνου.',
+  'To view NoteBook 3 keys (PIN/Password, Firebase, GitHub Gist), first authenticate with your phone lock (PIN, Password, Fingerprint, or Pattern).': 'Για προβολή των κλειδιών NoteBook 3 (PIN/Κωδικός, Firebase, GitHub Gist), επαληθευτείτε πρώτα με το κλείδωμα του τηλεφώνου.',
   'Requesting device lock...': 'Αίτημα κλειδώματος συσκευής...',
   'Verify with Phone Security (PIN / Pass / Finger / Pattern)': 'Επαλήθευση με Ασφάλεια Τηλεφώνου (PIN / Κωδικός / Αποτύπωμα / Μοτίβο)',
   'System prompt was restricted by the browser frame.': 'Η ερώτηση συστήματος περιορίστηκε από το πλαίσιο του προγράμματος περιήγησης.',
@@ -697,7 +693,7 @@ export const EL_TRANSLATIONS: Record<string, string> = {
   'Tap at least 4 pattern dots in order:': 'Αγγίξτε τουλάχιστον 4 κουκκίδες μοτίβου με τη σειρά:',
   'Verify Pattern & Open Show View': 'Επαλήθευση Μοτίβου & Άνοιγμα Show View',
   'Retry OS System Security': 'Επανάληψη Ασφαλείας Συστήματος OS',
-  '1. NoteBook3 PIN / Password': '1. PIN / Κωδικός NoteBook3',
+  '1. NoteBook 3 PIN / Password': '1. PIN / Κωδικός NoteBook 3',
   'PIN/Password copied!': 'Το PIN/Κωδικός αντιγράφηκε!',
   'No PIN currently set': 'Δεν έχει οριστεί PIN',
   'Change PIN / Password': 'Αλλαγή PIN / Κωδικού',
@@ -743,20 +739,20 @@ export const EL_TRANSLATIONS: Record<string, string> = {
   'android-apk.yml Workflow': 'Workflow android-apk.yml',
   'Manual Build Trigger': 'Χειροκίνητη Εκκίνηση Build',
   'Your repository is always in sync with the highest PWA and Android standards!': 'Το αποθετήριό σας είναι πάντα συγχρονισμένο με τα υψηλότερα πρότυπα PWA και Android!',
-  'About NoteBook3 & Privacy': 'Σχετικά με NoteBook3 & Ιδιωτικότητα',
+  'About NoteBook 3 & Privacy': 'Σχετικά με NoteBook 3 & Ιδιωτικότητα',
   'Google Play & GitHub APK Ready': 'Έτοιμο για Google Play & GitHub APK',
   'App Info': 'Πληροφορίες App',
   'Privacy Policy': 'Πολιτική Απορρήτου',
   'Permissions': 'Άδειες',
   'Play Store & APK': 'Play Store & APK',
-  'Professional Grid Notebook & Personal Calendar': 'Επαγγελματικό Σημειωματάριο Πίνακα & Προσωπικό Ημερολόγιο',
-  'NoteBook3 is an offline-first workspace for structured grid notes, automated calculations, device-locked Secrets vault, personal alarm calendar, and optional Firebase Cloud / GitHub Gist sync.': 'Το NoteBook3 είναι ένας χώρος εργασίας offline-first για δομημένες σημειώσεις πίνακα, αυτόματους υπολογισμούς, θησαυροφυλάκιο Μυστικών κλειδωμένο στη συσκευή, προσωπικό ημερολόγιο με ξυπνητήρι και προαιρετικό συγχρονισμό Firebase Cloud / GitHub Gist.',
+  'Professional Grid NoteBook 3 & Personal Calendar': 'Επαγγελματικό Σημειωματάριο NoteBook 3 & Προσωπικό Ημερολόγιο',
+  'NoteBook 3 is an offline-first workspace for structured grid notes, automated calculations, device-locked Secrets vault, personal alarm calendar, and optional Firebase Cloud / GitHub Gist sync.': 'Το NoteBook 3 είναι ένας χώρος εργασίας offline-first για δομημένες σημειώσεις πίνακα, αυτόματους υπολογισμούς, θησαυροφυλάκιο Μυστικών κλειδωμένο στη συσκευή, προσωπικό ημερολόγιο με ξυπνητήρι και προαιρετικό συγχρονισμό Firebase Cloud / GitHub Gist.',
   'Project Creation & Collaboration': 'Δημιουργία & Συνεργασία Έργου',
   'This application was created from the ideas and vision of Genti83 in collaboration with Gemini Studio:': 'Αυτή η εφαρμογή δημιουργήθηκε από τις ιδέες και το όραμα του Genti83 σε συνεργασία με το Gemini Studio:',
-  'Project creator, ideas, functional concept, and application structure of NoteBook3.': 'Δημιουργός έργου, ιδέες, λειτουργικός σχεδιασμός και δομή της εφαρμογής NoteBook3.',
+  'Project creator, ideas, functional concept, and application structure of NoteBook 3.': 'Δημιουργός έργου, ιδέες, λειτουργικός σχεδιασμός και δομή της εφαρμογής NoteBook 3.',
   'Technical collaboration in drafting, coding, and structuring the project.': 'Τεχνική συνεργασία στον σχεδιασμό, προγραμματισμό και διάρθρωση του έργου.',
   'Legal Responsibility & Google Play Publisher': 'Νομική Ευθύνη & Εκδότης Google Play',
-  'Genti83 is the sole owner and legal publisher of NoteBook3 on Google Play Console and assumes full responsibility for store publication, updates, and legal compliance. No personal email addresses or private studio links are exposed here.': 'Ο Genti83 είναι ο μοναδικός ιδιοκτήτης και νόμιμος εκδότης του NoteBook3 στο Google Play Console και φέρει πλήρη ευθύνη για τη δημοσίευση, τις ενημερώσεις και τη νομική συμμόρφωση. Δεν εκτίθενται προσωπικά email ή ιδιωτικοί σύνδεσμοι.',
+  'Genti83 is the sole owner and legal publisher of NoteBook 3 on Google Play Console and assumes full responsibility for store publication, updates, and legal compliance. No personal email addresses or private studio links are exposed here.': 'Ο Genti83 είναι ο μοναδικός ιδιοκτήτης και νόμιμος εκδότης του NoteBook 3 στο Google Play Console και φέρει πλήρη ευθύνη για τη δημοσίευση, τις ενημερώσεις και τη νομική συμμόρφωση. Δεν εκτίθενται προσωπικά email ή ιδιωτικοί σύνδεσμοι.',
   'Version': 'Έκδοση',
   'Package ID': 'ID Πακέτου',
   'Android SDK': 'Android SDK',
@@ -768,7 +764,7 @@ export const EL_TRANSLATIONS: Record<string, string> = {
   'The Personal Calendar syncs with your device clock privately: it never reads private OS calendar events (no READ_CALENDAR) and never connects to Google Calendar.': 'Το Προσωπικό Ημερολόγιο συγχρονίζεται ιδιωτικά με το ρολόι συσκευής: δεν διαβάζει ιδιωτικά συμβάντα (χωρίς READ_CALENDAR) και δεν συνδέεται με το Google Calendar.',
   'Firebase Cloud and GitHub Gist sync only run when explicitly activated by the user with their own credentials.': 'Ο συγχρονισμός Firebase Cloud και GitHub Gist εκτελείται μόνο όταν ενεργοποιηθεί ρητά από τον χρήστη με δικά του στοιχεία.',
   'Data Deletion Rights: Users retain full control to delete individual notes, Trash items, Cloud/Gist snapshots, or wipe all app data cleanly via Settings -> Delete all data (App Reset).': 'Δικαίωμα Διαγραφής Δεδομένων: Οι χρήστες διατηρούν πλήρη έλεγχο διαγραφής μεμονωμένων σημειώσεων, στοιχείων Κάδου, αντιγράφων Cloud/Gist ή πλήρους διαγραφής μέσω Ρυθμίσεις -> Διαγραφή όλων.',
-  'NoteBook3 (com.notebook3.app) v1.6.2 — Publisher: Genti83 (in collaboration with Gemini Studio). Privacy Policy: Offline-First, zero ads/trackers, no READ_CALENDAR or MANAGE_EXTERNAL_STORAGE. Optional cloud sync and AI features require explicit user action, with full user data deletion via Settings -> App Reset.': 'NoteBook3 (com.notebook3.app) v1.6.2 — Εκδότης: Genti83 (σε συνεργασία με Gemini Studio). Πολιτική Απορρήτου: Offline-First, 0 διαφημίσεις/ιχνηλάτες, χωρίς READ_CALENDAR ή MANAGE_EXTERNAL_STORAGE. Προαιρετικός συγχρονισμός cloud & AI μόνο με ενέργεια χρήστη, με πλήρη διαγραφή από Ρυθμίσεις -> App Reset.',
+  'NoteBook 3 (com.notebook3.app) v1.6.2 — Publisher: Genti83 (in collaboration with Gemini Studio). Privacy Policy: Offline-First, zero ads/trackers, no READ_CALENDAR or MANAGE_EXTERNAL_STORAGE. Optional cloud sync and AI features require explicit user action, with full user data deletion via Settings -> App Reset.': 'NoteBook 3 (com.notebook3.app) v1.6.2 — Εκδότης: Genti83 (σε συνεργασία με Gemini Studio). Πολιτική Απορρήτου: Offline-First, 0 διαφημίσεις/ιχνηλάτες, χωρίς READ_CALENDAR ή MANAGE_EXTERNAL_STORAGE. Προαιρετικός συγχρονισμός cloud & AI μόνο με ενέργεια χρήστη, με πλήρη διαγραφή από Ρυθμίσεις -> App Reset.',
   '✓ Privacy Policy copied!': '✓ Η Πολιτική Απορρήτου αντιγράφηκε!',
   'Copy Privacy Policy Summary': 'Αντιγραφή Σύνοψης Πολιτικής Απορρήτου',
   'Minimal Android permissions declared in compliance with Google Play Policy:': 'Ελάχιστες άδειες Android δηλωμένες σύμφωνα με την πολιτική του Google Play:',
@@ -783,9 +779,9 @@ export const EL_TRANSLATIONS: Record<string, string> = {
   'Signed .aab (bundleRelease) is built automatically alongside the installable phone APK.': 'Υπογεγραμμένο .aab (bundleRelease) παράγεται αυτόματα μαζί με το εγκαταστάσιμο APK.',
   'No MANAGE_EXTERNAL_STORAGE or READ_CALENDAR — passes Google Play policy checks cleanly.': 'Χωρίς MANAGE_EXTERNAL_STORAGE ή READ_CALENDAR — περνάει καθαρά τους ελέγχους Google Play.',
   'Open APK, PWA & GitHub Actions Center': 'Άνοιγμα Κέντρου APK, PWA & GitHub Actions',
-  'Notepad Locked': 'Το Σημειωματάριο είναι Κλειδωμένο',
+  'NoteBook 3 Locked': 'Το NoteBook 3 είναι Κλειδωμένο',
   'Please enter Password or PIN to continue.': 'Παρακαλούμε εισαγάγετε Κωδικό ή PIN για συνέχεια.',
-  'NoteBook3 Settings & Management': 'Ρυθμίσεις & Διαχείριση NoteBook3',
+  'NoteBook 3 Settings & Management': 'Ρυθμίσεις & Διαχείριση NoteBook 3',
   'Organization, security, grid defaults & maintenance': 'Οργάνωση, ασφάλεια, προεπιλογές πίνακα & συντήρηση',
   'Document Organization': 'Οργάνωση Εγγράφων',
   'Sort A-Z (Title)': 'Ταξινόμηση Α-Ω (Τίτλος)',
@@ -804,7 +800,7 @@ export const EL_TRANSLATIONS: Record<string, string> = {
   'Security & Access': 'Ασφάλεια & Πρόσβαση',
   'CHANGE PIN / PASSWORD': 'ΑΛΛΑΓΗ PIN / ΚΩΔΙΚΟΥ',
   'CREATE PIN / PASSWORD': 'ΔΗΜΙΟΥΡΓΙΑ PIN / ΚΩΔΙΚΟΥ',
-  'Lock Notepad Now': 'Κλείδωμα Σημειωματάριου Τώρα',
+  'Lock NoteBook 3 Now': 'Κλείδωμα NoteBook 3 Τώρα',
   'Show View — Saved Keys (PIN / Firebase / Gist)': 'Show View — Αποθηκευμένα Κλειδιά (PIN / Firebase / Gist)',
   'Cloud Auto-save Frequency': 'Συχνότητα Αυτόματης Αποθήκευσης Cloud',
   'Local Management': 'Τοπική Διαχείριση',
@@ -835,7 +831,7 @@ export const EL_TRANSLATIONS: Record<string, string> = {
   'APK, PWA & GitHub Actions Center': 'Κέντρο APK, PWA & GitHub Actions',
   'Cloud Terms & Privacy Consent': 'Όροι Cloud & Συγκατάθεση Απορρήτου',
   'Accept Terms & Continue': 'Αποδοχή Όρων & Συνέχεια',
-  'I have read and agree to the NoteBook3 Cloud Terms and Privacy Policy.': 'Έχω διαβάσει και αποδέχομαι τους Όρους Cloud και την Πολιτική Απορρήτου του NoteBook3.',
+  'I have read and agree to the NoteBook 3 Cloud Terms and Privacy Policy.': 'Έχω διαβάσει και αποδέχομαι τους Όρους Cloud και την Πολιτική Απορρήτου του NoteBook 3.',
   'View Full Privacy Policy': 'Προβολή Πλήρους Πολιτικής Απορρήτου',
   'Sign Up (Create Gist Account)': 'Εγγραφή (Δημιουργία Λογαριασμού Gist)',
   'Login to Private Gist': 'Σύνδεση στο Ιδιωτικό Gist',
@@ -1080,8 +1076,8 @@ export function translateDynamicToGreek(sq: string, en: string): string {
   if ((m = s.match(/^🗑️ Permanently deleted (\d+) item\(s\) from Trash and Online!$/))) {
     return `🗑️ Διαγράφηκαν οριστικά ${m[1]} στοιχείο(α) από τον Κάδο και Online!`;
   }
-  if ((m = s.match(/^♻️ "(.*)" restored to Notebook and synced online!$/))) {
-    return `♻️ Το "${m[1]}" επαναφέρθηκε στο NoteBook και συγχρονίστηκε online!`;
+  if ((m = s.match(/^♻️ "(.*)" restored to NoteBook 3 and synced online!$/))) {
+    return `♻️ Το "${m[1]}" επαναφέρθηκε στο NoteBook 3 και συγχρονίστηκε online!`;
   }
   if ((m = s.match(/^Created secret block: "(.*)"$/))) {
     return `Δημιουργήθηκε μυστικό μπλοκ: "${m[1]}"`;
@@ -1127,9 +1123,6 @@ export function translateDynamicToGreek(sq: string, en: string): string {
   }
   if ((m = s.match(/^✓ Created "(.*)" with (\d+) events!$/))) {
     return `✓ Δημιουργήθηκε "${m[1]}" με ${m[2]} συμβάντα!`;
-  }
-  if ((m = s.match(/^⚡ Autopilot moved document to Trash: (.*)$/))) {
-    return `⚡ Το Autopilot μετέφερε το έγγραφο στον Κάδο: ${m[1]}`;
   }
   if ((m = s.match(/^"(.*)" pinned to top!$/))) {
     return `Το "${m[1]}" καρφιτσώθηκε στην κορυφή!`;
@@ -1188,8 +1181,8 @@ export function translateDynamicToGreek(sq: string, en: string): string {
   if ((m = s.match(/^Column (\d+)$/))) {
     return `Στήλη ${m[1]}`;
   }
-  if ((m = s.match(/^⚡ Opened list "(.*)" in Notepad!$/))) {
-    return `⚡ Άνοιξε η λίστα "${m[1]}" στο NoteBook!`;
+  if ((m = s.match(/^⚡ Opened list "(.*)" in NoteBook 3!$/))) {
+    return `⚡ Άνοιξε η λίστα "${m[1]}" στο NoteBook 3!`;
   }
   if ((m = s.match(/^⚡ Document "(.*)" restored to local list successfully!$/))) {
     return `⚡ Το έγγραφο "${m[1]}" επαναφέρθηκε στην τοπική λίστα με επιτυχία!`;
@@ -1203,8 +1196,8 @@ export function translateDynamicToGreek(sq: string, en: string): string {
   if ((m = s.match(/^(\d+) lists saved under this label$/))) {
     return `${m[1]} λίστες αποθηκευμένες σε αυτή την ετικέτα`;
   }
-  if ((m = s.match(/^⚡ Restored (\d+) labels to Notebook!$/))) {
-    return `⚡ Επαναφέρθηκαν ${m[1]} ετικέτες στο NoteBook!`;
+  if ((m = s.match(/^⚡ Restored (\d+) labels to NoteBook 3!$/))) {
+    return `⚡ Επαναφέρθηκαν ${m[1]} ετικέτες στο NoteBook 3!`;
   }
   if ((m = s.match(/^No online lists under label #(.*)\.$/))) {
     return `Δεν υπάρχουν online λίστες στην ετικέτα #${m[1]}.`;
@@ -1242,8 +1235,8 @@ export function translateDynamicToGreek(sq: string, en: string): string {
   if ((m = s.match(/^Opened document: (.*)$/))) {
     return `Άνοιξε το έγγραφο: ${m[1]}`;
   }
-  if ((m = s.match(/^✨ Saved and opened in Notebook: "(.*)"!$/))) {
-    return `✨ Αποθηκεύτηκε και άνοιξε στο NoteBook: "${m[1]}"!`;
+  if ((m = s.match(/^✨ Saved and opened in NoteBook 3: "(.*)"!$/))) {
+    return `✨ Αποθηκεύτηκε και άνοιξε στο NoteBook 3: "${m[1]}"!`;
   }
   if ((m = s.match(/^Snooze \+(\d+)m$/))) {
     return `Αναβολή +${m[1]}λ`;

@@ -4,13 +4,14 @@ import path from 'path';
 import { defineConfig } from 'vite';
 import { VitePWA } from 'vite-plugin-pwa';
 
-export default defineConfig(() => {
+export default defineConfig(({ command }) => {
   const isCapacitorBuild = process.env.CAPACITOR_BUILD === 'true';
+  const enablePwa = command === 'build' && !isCapacitorBuild;
   return {
     plugins: [
       react(),
       tailwindcss(),
-      ...(isCapacitorBuild
+      ...(!enablePwa
         ? []
         : [
             VitePWA({
@@ -20,8 +21,8 @@ export default defineConfig(() => {
                 maximumFileSizeToCacheInBytes: 5 * 1024 * 1024,
               },
               manifest: {
-                name: 'NoteBook3',
-                short_name: 'NoteBook3',
+                name: 'NoteBook 3',
+                short_name: 'NoteBook 3',
                 description: 'Aplikacion i avancuar për shënime',
                 theme_color: '#123c9d',
                 background_color: '#123c9d',

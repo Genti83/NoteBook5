@@ -144,8 +144,8 @@ export function generateEventsIcs(events: CalendarEvent[], lang: 'sq' | 'en' | '
     : lang === 'el'
       ? 'PRODID:-//NoteBook3//Prosopiko Imerologio//EL'
       : 'PRODID:-//NoteBook3//Kalendari Personal//SQ';
-  const defaultAppointment = lang === 'en' ? 'NoteBook3 Appointment' : lang === 'el' ? 'Ραντεβού NoteBook3' : 'Takim NoteBook3';
-  const defaultReminder = lang === 'en' ? 'NoteBook3 Reminder' : lang === 'el' ? 'Υπενθύμιση NoteBook3' : 'Zile Takimi NoteBook3';
+  const defaultAppointment = lang === 'en' ? 'NoteBook 3 Appointment' : lang === 'el' ? 'Ραντεβού NoteBook 3' : 'Takim NoteBook 3';
+  const defaultReminder = lang === 'en' ? 'NoteBook 3 Reminder' : lang === 'el' ? 'Υπενθύμιση NoteBook 3' : 'Zile Takimi NoteBook 3';
   const lines: string[] = [
     'BEGIN:VCALENDAR',
     'VERSION:2.0',
@@ -497,13 +497,13 @@ export async function requestPhoneDeviceSecurityVerification(lang: 'sq' | 'en' |
     'Identity verified successfully by phone system.': 'Η ταυτότητα επαληθεύτηκε επιτυχώς από το σύστημα του τηλεφώνου.',
     'This phone does not have a lock screen (PIN / Password / Pattern / Biometric) enabled in Android Settings.': 'Αυτό το τηλέφωνο δεν έχει ενεργό κλείδωμα οθόνης (PIN / Κωδικό / Μοτίβο / Βιομετρικό) στις Ρυθμίσεις Android.',
     'Phone device security verification was cancelled.': 'Η επαλήθευση ασφαλείας του τηλεφώνου ακυρώθηκε.',
-    'NoteBook3 Device Security': 'Ασφάλεια Συσκευής NoteBook3',
+    'NoteBook 3 Device Security': 'Ασφάλεια Συσκευής NoteBook 3',
     'Enter phone PIN, Password, Pattern or Fingerprint to view keys': 'Εισαγάγετε PIN, Κωδικό, Μοτίβο ή Αποτύπωμα τηλεφώνου για προβολή κλειδιών',
     'No active phone screen lock (PIN / Password / Pattern) found on Android.': 'Δεν βρέθηκε ενεργό κλείδωμα οθόνης (PIN / Κωδικός / Μοτίβο) στο Android.',
-    'Verify phone device security (PIN, Password, Fingerprint or Pattern) to reveal NoteBook3 keys': 'Επαληθεύστε την ασφάλεια τηλεφώνου (PIN, Κωδικό, Αποτύπωμα ή Μοτίβο) για προβολή κλειδιών NoteBook3',
+    'Verify phone device security (PIN, Password, Fingerprint or Pattern) to reveal NoteBook 3 keys': 'Επαληθεύστε την ασφάλεια τηλεφώνου (PIN, Κωδικό, Αποτύπωμα ή Μοτίβο) για προβολή κλειδιών NoteBook 3',
     'Device lock permission required': 'Απαιτείται άδεια κλειδώματος συσκευής',
     'Native Phone Security (Biometric / PIN / Pattern)': 'Εγγενής Ασφάλεια Τηλεφώνου (Βιομετρικό / PIN / Μοτίβο)',
-    'Verify device lock to view NoteBook3 keys': 'Επαληθεύστε το κλείδωμα συσκευής για προβολή κλειδιών NoteBook3',
+    'Verify device lock to view NoteBook 3 keys': 'Επαληθεύστε το κλείδωμα συσκευής για προβολή κλειδιών NoteBook 3',
     'Native Device Security': 'Εγγενής Ασφάλεια Συσκευής',
     'Identity verified successfully.': 'Η ταυτότητα επαληθεύτηκε επιτυχώς.',
     'Device security verification was cancelled by the user.': 'Η επαλήθευση ασφαλείας συσκευής ακυρώθηκε από τον χρήστη.',
@@ -515,7 +515,7 @@ export async function requestPhoneDeviceSecurityVerification(lang: 'sq' | 'en' |
     'The preview iframe blocks the OS security dialog.': 'Το πλαίσιο προεπισκόπησης μπλοκάρει το παράθυρο ασφαλείας OS.',
     'Phone Lock': 'Κλείδωμα Τηλεφώνου',
     'Security request was denied or closed. Try again or use device lock type verification.': 'Το αίτημα ασφαλείας απορρίφθηκε ή έκλεισε. Δοκιμάστε ξανά ή επιλέξτε τύπο κλειδώματος.',
-    'NoteBook3 Owner': 'Κάτοχος NoteBook3',
+    'NoteBook 3 Owner': 'Κάτοχος NoteBook 3',
     'Phone security permission verified successfully!': 'Η άδεια ασφαλείας τηλεφώνου επαληθεύτηκε επιτυχώς!',
     'Verification was not completed.': 'Η επαλήθευση δεν ολοκληρώθηκε.',
     'Browser/iframe security restriction for OS prompt.': 'Περιορισμός ασφαλείας προγράμματος περιήγησης για ερώτηση OS.',
@@ -570,7 +570,7 @@ export async function requestPhoneDeviceSecurityVerification(lang: 'sq' | 'en' |
         };
         window.addEventListener('nb3-device-security', onSecEvent);
         const started = win.NB3Device.verifyDeviceSecurity(
-          tr('Siguria e Pajisjes NoteBook3', 'NoteBook3 Device Security'),
+          tr('Siguria e Pajisjes NoteBook 3', 'NoteBook 3 Device Security'),
           tr('Vendosni PIN, Password, Pattern ose Gjurmën e telefonit për të parë kyçat', 'Enter phone PIN, Password, Pattern or Fingerprint to view keys')
         );
         if (!started) {
@@ -591,8 +591,8 @@ export async function requestPhoneDeviceSecurityVerification(lang: 'sq' | 'en' |
     const capPlugins = win?.Capacitor?.Plugins;
     if (capPlugins?.NativeBiometric?.verifyIdentity) {
       await capPlugins.NativeBiometric.verifyIdentity({
-        reason: tr('Verifikoni sigurinë e telefonit (PIN, Password, Gjurmë Gishti ose Pattern) për të hapur kyçat e NoteBook3', 'Verify phone device security (PIN, Password, Fingerprint or Pattern) to reveal NoteBook3 keys'),
-        title: tr('Siguria e Pajisjes NoteBook3', 'NoteBook3 Device Security'),
+        reason: tr('Verifikoni sigurinë e telefonit (PIN, Password, Gjurmë Gishti ose Pattern) për të hapur kyçat e NoteBook 3', 'Verify phone device security (PIN, Password, Fingerprint or Pattern) to reveal NoteBook 3 keys'),
+        title: tr('Siguria e Pajisjes NoteBook 3', 'NoteBook 3 Device Security'),
         subtitle: tr('Kërkohet leja e kyçit të telefonit', 'Device lock permission required'),
         useFallback: true,
       });
@@ -604,7 +604,7 @@ export async function requestPhoneDeviceSecurityVerification(lang: 'sq' | 'en' |
     }
     if (capPlugins?.BiometricAuth?.authenticate) {
       await capPlugins.BiometricAuth.authenticate({
-        reason: tr('Verifikoni kyçin e telefonit për të parë kyçat e NoteBook3', 'Verify device lock to view NoteBook3 keys'),
+        reason: tr('Verifikoni kyçin e telefonit për të parë kyçat e NoteBook 3', 'Verify device lock to view NoteBook 3 keys'),
         allowDeviceCredential: true,
       });
       return {
@@ -715,11 +715,11 @@ export async function requestPhoneDeviceSecurityVerification(lang: 'sq' | 'en' |
     const userId = crypto.getRandomValues(new Uint8Array(16));
     const created = (await navigator.credentials.create({
       publicKey: {
-        rp: { name: 'NoteBook3 Security' },
+        rp: { name: 'NoteBook 3 Security' },
         user: {
           id: userId,
           name: 'notebook3-device-owner',
-          displayName: tr('Pronari i NoteBook3', 'NoteBook3 Owner'),
+          displayName: tr('Pronari i NoteBook 3', 'NoteBook 3 Owner'),
         },
         challenge,
         pubKeyCredParams: [

@@ -2,7 +2,7 @@ import express from 'express';
 import path from 'path';
 import fs from 'fs';
 import crypto from 'crypto';
-import { GoogleGenAI, ThinkingLevel } from '@google/genai';
+import type { GoogleGenAI as GoogleGenAIType } from '@google/genai';
 
 const STORAGE_FILE = path.join(process.cwd(), 'cloud_db.json');
 const MEDIA_DIR = path.join(process.cwd(), 'cloud_media');
@@ -143,7 +143,7 @@ function getVerifiedUser(req: express.Request): { uid: string; email?: string } 
 
 async function startServer() {
   const app = express();
-  const PORT = 3000;
+  const PORT = Number(process.env.PORT) || 3000;
 
   app.use(express.json({ limit: '75mb' }));
   
@@ -391,7 +391,7 @@ async function startServer() {
   app.post('/api/ai/chat', async (req, res) => {
     res.setHeader('Content-Type', 'application/json');
     try {
-      const { prompt, documents, activeDocId, image, audio, blueText, secretList, customLabels, userEmail, geminiKey, isBackgroundAutopilot } = req.body;
+      const { prompt, documents, activeDocId, image, audio, blueText, secretList, customLabels, userEmail, geminiKey } = req.body;
 
       // Robust Multi-tier API Key Resolution (supports both AIza... and newer AQ.... keys)
       const isPlaceholderKey = (val: string) => {
@@ -436,6 +436,7 @@ async function startServer() {
         });
       }
 
+      const { GoogleGenAI, ThinkingLevel } = await import('@google/genai');
       let ai = new GoogleGenAI({ 
         apiKey,
         httpOptions: {
@@ -553,7 +554,7 @@ async function startServer() {
       const compactSecrets = Array.isArray(secretList) ? secretList.slice(0, 100) : [];
       const compactLabels = Array.isArray(customLabels) ? customLabels : [];
 
-      const systemInstruction = `Ti je një asistent AI për një aplikacion Bllok/Notepad, i jepur pas llogaritjeve, analizës inteligjente, matematikës, menaxhimit, hartimit dhe përmbledhjeve të çdo lloji në notebook. Përdoruesi po të jep leje dhe AKSES TË PLOTË për menaxhim, hartim, gjenerim raportesh PDF dhe gjithçka tjetër në bllokun e shënimeve (përfshirë ato manuale, të nënvizuara dhe ato në Cloud për llogarinë ${userEmail || 'genti8319@gmail.com'}).
+      const systemInstruction = `Ti je një asistent AI për aplikacionin NoteBook 3, i jepur pas llogaritjeve, analizës inteligjente, matematikës, menaxhimit, hartimit dhe përmbledhjeve të çdo lloji në NoteBook 3. Përdoruesi po të jep leje dhe AKSES TË PLOTË për menaxhim, hartim, gjenerim raportesh PDF dhe gjithçka tjetër në shënimet e tij (përfshirë ato manuale, të nënvizuara dhe ato në Cloud për llogarinë ${userEmail || 'genti8319@gmail.com'}).
 
 SHËRBIMET DHE LLOGARITJET QË DUHET TË BËSH:
 1. LLOGARITJE DHE STATISTIKA ME DETAJE: Kur përdoruesi kërkon në chat, bëj llogaritje matematike, nxirr raporte, statistika të hollësishme (shuma, mesatare, përqindje, fitime, sasi total, krahasime) bazuar te shënimet dhe tabelat ekzistuese.
@@ -681,10 +682,7 @@ TI GJITHMONË DUHET TË KTHESH PËRGJIGJEN TËNDE NË FORMATIN JSON SI MË POSHT
 Kthe VETËM JSON të vlefshëm pa koodblock markdown! (Mos vendos veprime tek "actions" ose "pdfReport" nëse përdoruesi nuk i ka kërkuar, por përfshi "pdfReport" dhe "GENERATE_PDF_REPORT" sa herë përdoruesi kërkon PDF, raport të detajuar, llogaritje për arkivim ose eksport dokumenti).`;
 
       // Use only valid active Gemini models per @google/genai guidelines.
-      // Route background autopilot checks to flash-lite so interactive chat preserves 20 RPD quota on gemini-4-hydrogen.
-      const baseCandidates = isBackgroundAutopilot
-        ? ['gemini-3.1-flash-lite']
-        : ['gemini-4-hydrogen', 'gemini-3.1-flash-lite'];
+      const baseCandidates = ['gemini-4-hydrogen', 'gemini-3.1-flash-lite'];
       const keyTag = apiKey.slice(-8);
       const nowMs = Date.now();
       const activeCandidates = baseCandidates.filter(m => (modelCooldownUntil.get(`${keyTag}:${m}`) || 0) <= nowMs);
@@ -719,7 +717,7 @@ Kthe VETËM JSON të vlefshëm pa koodblock markdown! (Mos vendos veprime tek "a
         return cfg;
       };
 
-      const tryCallWithClient = async (client: GoogleGenAI, modelName: string) => {
+      const tryCallWithClient = async (client: GoogleGenAIType, modelName: string) => {
         const response = await client.models.generateContent({
           model: modelName,
           contents: buildParts(),
@@ -1047,14 +1045,32 @@ Kthe VETËM JSON të vlefshëm pa koodblock markdown! (Mos vendos veprime tek "a
     return res.json({ version: '1.6.2', packageId: 'com.notebook3.app' });
   });
 
-  // Vite middleware for development
+  // Vite middleware for development (initialize asynchronously so port 3000 binds immediately)
   if (process.env.NODE_ENV !== 'production') {
-    const { createServer: createViteServer } = await import('vite');
-    const vite = await createViteServer({
-      server: { middlewareMode: true },
-      appType: 'spa',
+    let viteInstance: any = null;
+    let viteError: any = null;
+    const viteReady = (async () => {
+      try {
+        const { createServer: createViteServer } = await import('vite');
+        viteInstance = await createViteServer({
+          server: { middlewareMode: true },
+          appType: 'spa',
+        });
+      } catch (err) {
+        viteError = err;
+        console.error('Failed to initialize Vite dev middleware:', err);
+      }
+    })();
+
+    app.use(async (req, res, next) => {
+      if (!viteInstance && !viteError) {
+        await viteReady;
+      }
+      if (viteInstance) {
+        return viteInstance.middlewares(req, res, next);
+      }
+      return next(viteError || new Error('Vite middleware failed to initialize'));
     });
-    app.use(vite.middlewares);
   } else {
     const distPath = path.join(process.cwd(), 'dist');
     app.use(express.static(distPath));
