@@ -22,7 +22,7 @@ on:
         default: true
         type: boolean
       version_name:
-        description: 'Version Name opsional (psh 1.6.1)'
+        description: 'Version Name opsional (psh 1.6.2)'
         required: false
         type: string
       gemini_api_key:
@@ -53,6 +53,7 @@ jobs:
       - name: Build Web App
         env:
           CAPACITOR_BUILD: 'true'
+          VITE_GITHUB_REPO: ${{ github.repository }}
           VITE_GEMINI_API_KEY: ${{ github.event.inputs.gemini_api_key || secrets.VITE_GEMINI_API_KEY || secrets.GEMINI_API_KEY || vars.VITE_GEMINI_API_KEY || '' }}
           GEMINI_API_KEY: ${{ github.event.inputs.gemini_api_key || secrets.GEMINI_API_KEY || secrets.VITE_GEMINI_API_KEY || vars.GEMINI_API_KEY || '' }}
         run: npm run build
@@ -155,22 +156,32 @@ jobs:
         with:
           path: ~/.android/debug.keystore
           key: notebook3-android-debug-keystore-v1
+          restore-keys: |
+            notebook3-android-debug-keystore-
 
       - name: Cache Persistent Play Store Upload Keystore (for signed .aab bundles)
         uses: actions/cache@v4
         with:
           path: ~/.android/notebook3-upload.jks
           key: notebook3-playstore-upload-keystore-v1
+          restore-keys: |
+            notebook3-playstore-upload-keystore-
 
       - name: Ensure Persistent Debug Keystore Exists
+        env:
+          ANDROID_APK_KEYSTORE_BASE64: ${{ secrets.ANDROID_APK_KEYSTORE_BASE64 }}
         run: |
-          if [ ! -f "$HOME/.android/debug.keystore" ]; then
-            mkdir -p "$HOME/.android"
+          mkdir -p "$HOME/.android"
+          if [ -n "$ANDROID_APK_KEYSTORE_BASE64" ]; then
+            echo "$ANDROID_APK_KEYSTORE_BASE64" | base64 --decode > "$HOME/.android/debug.keystore"
+            echo "Restored official ANDROID_APK_KEYSTORE_BASE64 secret into ~/.android/debug.keystore for permanent APK updates."
+          elif [ ! -f "$HOME/.android/debug.keystore" ]; then
             keytool -genkey -v -keystore "$HOME/.android/debug.keystore" -alias androiddebugkey -keyalg RSA -keysize 2048 -validity 10000 -storepass android -keypass android -dname "CN=Android Debug,O=Android,C=US"
             echo "Generated persistent debug.keystore for NoteBook3 updates."
           else
             echo "Restored cached persistent debug.keystore so APK updates preserve existing notes."
           fi
+          keytool -list -v -keystore "$HOME/.android/debug.keystore" -alias androiddebugkey -storepass android 2>/dev/null | grep -E "SHA1:|SHA256:" || true
 
       - name: Ensure Persistent Play Store Upload Keystore Exists
         run: |
@@ -260,6 +271,8 @@ jobs:
           fi
           if [ -n "$APKSIGNER" ] && [ -f "$SIGNED_OUT" ]; then
             "$APKSIGNER" verify --print-certs "$SIGNED_OUT"
+            APK_SHA1=$("$APKSIGNER" verify --print-certs "$SIGNED_OUT" 2>/dev/null | grep -m1 "SHA-1 digest" | awk '{print $NF}')
+            echo "APK_DIRECT_SHA1=${APK_SHA1:-N/A}" >> "$GITHUB_ENV"
           fi
 
       - name: Sign & Verify Play Store Release AAB Bundle (.aab)
@@ -331,12 +344,14 @@ jobs:
           fi
           echo "=== PËRMBAJTJA E DIREKTORISË ARTIFACTS ==="
           ls -lh artifacts/ || echo "Direktoria artifacts është bosh!"
-          echo "## NoteBook3 v1.6.1 Android Build Artifacts" >> "$GITHUB_STEP_SUMMARY"
+          echo "## NoteBook3 v1.6.2 Android Build Artifacts" >> "$GITHUB_STEP_SUMMARY"
+          echo "" >> "$GITHUB_STEP_SUMMARY"
+          echo "- **Direct Update APK Signing SHA-1:** \`${APK_DIRECT_SHA1:-N/A}\` (Keep using \`NoteBook3-release-installable.apk\` for in-place updates without uninstalling)." >> "$GITHUB_STEP_SUMMARY"
           echo "" >> "$GITHUB_STEP_SUMMARY"
           echo "| Skedari / File | Përdorimi / Purpose |" >> "$GITHUB_STEP_SUMMARY"
           echo "| --- | --- |" >> "$GITHUB_STEP_SUMMARY"
-          echo "| \`NoteBook3-debug.apk\` | Instalim direkt në telefon Android |" >> "$GITHUB_STEP_SUMMARY"
-          echo "| \`NoteBook3-release-installable.apk\` | Release APK direkt i instalueshëm |" >> "$GITHUB_STEP_SUMMARY"
+          echo "| \`NoteBook3-release-installable.apk\` | Update direkt në telefon mbi versionin ekzistues (Recommended) |" >> "$GITHUB_STEP_SUMMARY"
+          echo "| \`NoteBook3-debug.apk\` | Debug APK direkt i instalueshëm |" >> "$GITHUB_STEP_SUMMARY"
           echo "| \`NoteBook3-playstore-signed.aab\` | Google Play Console Release Bundle (Signed) |" >> "$GITHUB_STEP_SUMMARY"
           echo "| \`app-release.aab\` | Google Play Console Release Bundle (Signed) |" >> "$GITHUB_STEP_SUMMARY"
           echo "" >> "$GITHUB_STEP_SUMMARY"
@@ -373,8 +388,8 @@ jobs:
 
           if [ -n "$FILES_TO_UPLOAD" ]; then
             gh release create latest-apk \
-              --title "NoteBook3 v1.6.1 - Signed Play Store AAB & Android APK" \
-              --notes "Versioni i ri v1.6.1 i NoteBook3 (com.notebook3.app): skedari .aab (NoteBook3-playstore-signed.aab & app-release.aab) tani nënshkruhet dhe verifikohet automatikisht me Upload Keystore (SHA256withRSA) gati për Google Play Console, me gjurmët SHA-1/SHA-256 të shfaqura te Build Summary; faqe publike Privacy Policy & Data Deletion (/privacy.html); dhe APK direkt i instalueshëm mbi versionin aktual pa fshirë dokumentet ekzistuese." \
+              --title "NoteBook3 v1.6.2 - Signed Play Store AAB & Direct-Update APK" \
+              --notes "Versioni i ri v1.6.2 i NoteBook3 (com.notebook3.app): Gjuha default English (me Shqip/Ελληνικά në Cilësime); Kushte & Pëlqim para lidhjes me Firebase dhe GitHub Gist; GitHub Gist Cloud Sign Up / Login privat i ndarë nga Firebase me leje vetëm 'gist'; njoftim Update brenda app-it; GitHub Pages Privacy Policy; AAB i nënshkruar për Play Console dhe NoteBook3-release-installable.apk për update direkt në telefon (pa hequr app-in e vjetër kur certifikata përputhet, SHA-1: ${APK_DIRECT_SHA1:-N/A})." \
               --prerelease \
               $FILES_TO_UPLOAD || echo "Gabim gjatë krijimit të release, po vazhdojmë..."
           else

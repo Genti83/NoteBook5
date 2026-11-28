@@ -1007,6 +1007,27 @@ const verifyPermission = async (fileHandle: any, readWrite: boolean) => {
   }
   return false;
 };
+const APP_VERSION = '1.6.2';
+
+const compareSemver = (remoteRaw: string, currentRaw: string): number => {
+  const parse = (v: string) =>
+    String(v || '')
+      .replace(/^v/i, '')
+      .split(/[-+]/)[0]
+      .split('.')
+      .map((n) => parseInt(n, 10) || 0);
+  const a = parse(remoteRaw);
+  const b = parse(currentRaw);
+  const len = Math.max(a.length, b.length);
+  for (let i = 0; i < len; i++) {
+    const da = a[i] || 0;
+    const db = b[i] || 0;
+    if (da > db) return 1;
+    if (da < db) return -1;
+  }
+  return 0;
+};
+
 export function Notepad() {
   const { 
     user, loading, 
@@ -1699,7 +1720,7 @@ export function Notepad() {
                 'Content-Type': 'application/json'
              },
              body: JSON.stringify({
-                description: 'NoteBook3 Backup (Lista, Ngjyra, Etiketa, Sekrete & Listat në Kosh)',
+                description: 'NoteBook3 Private Cloud Backup (Lists, Colors, Labels, Secrets & Trash)',
                 public: false,
                 files: {
                    'grid_notepad_backup.json': { content },
@@ -1712,9 +1733,10 @@ export function Notepad() {
           setGistId(data.id);
           setGistViewerContent(content);
           localStorage.setItem('grid_notepad_gist_id', data.id);
+          saveGistIdForUser(githubUser?.login, data.id);
           localStorage.setItem('grid_notepad_gist_token', token);
           localStorage.setItem('grid_notepad_last_backup_at', new Date().toISOString());
-          if (!isSilent) showToast(t(`U ruajt në GitHub Gist: ${docsToBackup.length} lista, ${finalCustomLabels.length} etiketa, ${finalTrashItems.length} në kosh!`, `Saved to GitHub Gist: ${docsToBackup.length} lists, ${finalCustomLabels.length} labels, ${finalTrashItems.length} in trash!`));
+          if (!isSilent) showToast(t(`U ruajt në GitHub Gist privat: ${docsToBackup.length} lista, ${finalCustomLabels.length} etiketa, ${finalTrashItems.length} në kosh!`, `Saved to private GitHub Gist: ${docsToBackup.length} lists, ${finalCustomLabels.length} labels, ${finalTrashItems.length} in trash!`));
           return true;
       } catch (err: any) {
           if (!isSilent) showToast(err.message);
@@ -1862,11 +1884,8 @@ export function Notepad() {
           localStorage.removeItem('grid_notepad_pending_deletes');
           localStorage.removeItem(PENDING_TRASH_DELETES_KEY);
           localStorage.setItem('grid_notepad_last_backup_at', new Date().toISOString());
-          if (navigator.onLine) {
-             syncWithGoogleCloud(parsedDocs, true, restoredBlue, restoredSecrets, restoredLabels, [], restoredNotesColor, restoredTrash);
-          }
           if (!silent) {
-             showToast(t(`✅ U rikthyen nga GitHub Gist: ${parsedDocs.length} lista, ${restoredLabels.length} etiketa, ${restoredSecrets.length} sekrete!`, `✅ Restored from GitHub Gist: ${parsedDocs.length} lists, ${restoredLabels.length} labels, ${restoredSecrets.length} secrets!`));
+             showToast(t(`✅ U rikthyen nga GitHub Gist privat: ${parsedDocs.length} lista, ${restoredLabels.length} etiketa, ${restoredSecrets.length} sekrete!`, `✅ Restored from private GitHub Gist: ${parsedDocs.length} lists, ${restoredLabels.length} labels, ${restoredSecrets.length} secrets!`));
           }
           return true;
       } catch (err: any) {
@@ -1896,6 +1915,253 @@ export function Notepad() {
     isOpen: boolean;
     tab: 'info' | 'privacy' | 'permissions' | 'playstore';
   }>({ isOpen: false, tab: 'info' });
+
+  // Cloud / Gist Terms & Privacy Consent Gate (Google Play & GitHub Policy compliance)
+  const [cloudTermsAccepted, setCloudTermsAccepted] = React.useState<boolean>(() => {
+    try {
+      return localStorage.getItem('grid_notepad_cloud_terms_accepted_v1') === 'true';
+    } catch {
+      return false;
+    }
+  });
+  const cloudTermsAcceptedRef = React.useRef<boolean>(cloudTermsAccepted);
+  cloudTermsAcceptedRef.current = cloudTermsAccepted;
+  const [cloudConsentModal, setCloudConsentModal] = React.useState<{
+    isOpen: boolean;
+    provider: 'firebase' | 'gist' | null;
+    acceptedCheckbox: boolean;
+    onAccept: (() => void) | null;
+  }>({ isOpen: false, provider: null, acceptedCheckbox: true, onAccept: null });
+
+  const requireCloudTermsConsent = (provider: 'firebase' | 'gist', onApproved: () => void): boolean => {
+    if (cloudTermsAcceptedRef.current) {
+      onApproved();
+      return true;
+    }
+    setCloudConsentModal({
+      isOpen: true,
+      provider,
+      acceptedCheckbox: true,
+      onAccept: onApproved,
+    });
+    return false;
+  };
+
+  // Dedicated GitHub Gist Cloud Auth & Per-User Gist ID isolation
+  const [gistAuthMode, setGistAuthMode] = React.useState<'login' | 'signup'>('signup');
+  const [githubOAuthConfigured, setGithubOAuthConfigured] = React.useState<boolean>(false);
+  const [githubRepoSlug, setGithubRepoSlug] = React.useState<string>(() => {
+    try {
+      const stored = (localStorage.getItem('grid_notepad_github_repo') || '').trim();
+      if (stored) return stored;
+      const envRepo = String((import.meta as any).env?.VITE_GITHUB_REPO || '').trim();
+      return envRepo;
+    } catch {
+      return '';
+    }
+  });
+  const [updateCheckState, setUpdateCheckState] = React.useState<{
+    checking: boolean;
+    hasUpdate: boolean;
+    latestVersion: string;
+    releaseUrl: string;
+    apkDownloadUrl: string;
+    checkedAt: string;
+    error: string;
+  }>({
+    checking: false,
+    hasUpdate: false,
+    latestVersion: APP_VERSION,
+    releaseUrl: '',
+    apkDownloadUrl: '',
+    checkedAt: '',
+    error: '',
+  });
+
+  const getSavedGistIdForUser = (login?: string | null): string => {
+    if (!login) return '';
+    try {
+      const raw = localStorage.getItem('grid_notepad_gist_ids_by_user');
+      if (!raw) return '';
+      const map = JSON.parse(raw);
+      return typeof map?.[login.toLowerCase()] === 'string' ? map[login.toLowerCase()] : '';
+    } catch {
+      return '';
+    }
+  };
+
+  const saveGistIdForUser = (login: string | undefined | null, id: string) => {
+    if (!login || !id) return;
+    try {
+      const raw = localStorage.getItem('grid_notepad_gist_ids_by_user');
+      const map = raw ? JSON.parse(raw) : {};
+      if (map && typeof map === 'object') {
+        map[login.toLowerCase()] = id;
+        localStorage.setItem('grid_notepad_gist_ids_by_user', JSON.stringify(map));
+      }
+    } catch {}
+  };
+
+  const checkForAppUpdates = async (silent = false) => {
+    if (!navigator.onLine) {
+      if (!silent) showToast(t('Nuk ka lidhje interneti për të kontrolluar përditësimet.', 'No internet connection to check updates.'));
+      return;
+    }
+    setUpdateCheckState(prev => ({ ...prev, checking: true, error: '' }));
+    let bestVersion = APP_VERSION;
+    let bestReleaseUrl = '';
+    let bestApkUrl = '';
+
+    try {
+      // 1. Web / PWA version check from /version.json
+      if (!Capacitor.isNativePlatform() && typeof window !== 'undefined' && /^https?:$/i.test(window.location.protocol)) {
+        try {
+          const vRes = await fetch(`/version.json?t=${Date.now()}`, { cache: 'no-store' });
+          if (vRes.ok && (vRes.headers.get('content-type') || '').includes('application/json')) {
+            const vData = await vRes.json();
+            if (vData?.version && compareSemver(String(vData.version), bestVersion) > 0) {
+              bestVersion = String(vData.version).replace(/^v/i, '');
+            }
+          }
+        } catch {}
+      }
+
+      // 2. GitHub Releases latest-apk check (works on both Android APK and Web when repo slug is known)
+      const cleanRepo = githubRepoSlug.trim().replace(/^https?:\/\/github\.com\//i, '').replace(/\/+$/, '');
+      if (/^[a-zA-Z0-9_.-]+\/[a-zA-Z0-9_.-]+$/.test(cleanRepo)) {
+        bestReleaseUrl = `https://github.com/${cleanRepo}/releases/tag/latest-apk`;
+        const endpoints = [
+          `https://api.github.com/repos/${cleanRepo}/releases/tags/latest-apk`,
+          `https://api.github.com/repos/${cleanRepo}/releases/latest`,
+        ];
+        for (const ep of endpoints) {
+          try {
+            const rRes = await fetch(ep, { headers: { Accept: 'application/vnd.github.v3+json' } });
+            if (!rRes.ok) continue;
+            const rel = await rRes.json();
+            const searchStr = `${rel?.tag_name || ''} ${rel?.name || ''} ${rel?.body || ''}`;
+            const verMatch = searchStr.match(/v?(\d+\.\d+\.\d+)/i);
+            if (verMatch?.[1] && compareSemver(verMatch[1], bestVersion) > 0) {
+              bestVersion = verMatch[1];
+            }
+            if (rel?.html_url) bestReleaseUrl = rel.html_url;
+            if (Array.isArray(rel?.assets)) {
+              const apkAsset =
+                rel.assets.find((a: any) => /NoteBook3-release-installable\.apk/i.test(String(a?.name || ''))) ||
+                rel.assets.find((a: any) => /\.apk$/i.test(String(a?.name || '')));
+              if (apkAsset?.browser_download_url) {
+                bestApkUrl = apkAsset.browser_download_url;
+              }
+            }
+            if (bestApkUrl || compareSemver(bestVersion, APP_VERSION) > 0) break;
+          } catch {}
+        }
+      }
+
+      const hasUpdate = compareSemver(bestVersion, APP_VERSION) > 0;
+      setUpdateCheckState({
+        checking: false,
+        hasUpdate,
+        latestVersion: bestVersion,
+        releaseUrl: bestReleaseUrl,
+        apkDownloadUrl: bestApkUrl,
+        checkedAt: new Date().toISOString(),
+        error: '',
+      });
+      if (!silent) {
+        if (hasUpdate) {
+          showToast(t(`🚀 Version i ri i disponueshëm: v${bestVersion}!`, `🚀 New version available: v${bestVersion}!`));
+        } else {
+          showToast(t(`✓ Jeni në versionin më të fundit (v${APP_VERSION}).`, `✓ You are on the latest version (v${APP_VERSION}).`));
+        }
+      }
+    } catch (err: any) {
+      setUpdateCheckState(prev => ({
+        ...prev,
+        checking: false,
+        error: err?.message || 'Update check failed',
+      }));
+      if (!silent) showToast(t('Nuk u arrit kontrolli i përditësimeve.', 'Could not check for updates.'));
+    }
+  };
+
+  React.useEffect(() => {
+    if (!Capacitor.isNativePlatform() && typeof window !== 'undefined' && /^https?:$/i.test(window.location.protocol)) {
+      fetch('/api/auth/github/config')
+        .then((r) => (r.ok ? r.json() : null))
+        .then((data) => {
+          if (data && typeof data.oauthConfigured === 'boolean') {
+            setGithubOAuthConfigured(data.oauthConfigured);
+          }
+        })
+        .catch(() => {});
+    }
+    const timer = setTimeout(() => {
+      if (navigator.onLine) {
+        checkForAppUpdates(true).catch(() => {});
+      }
+    }, 2800);
+    return () => clearTimeout(timer);
+  }, []);
+
+  React.useEffect(() => {
+    const onOAuthMessage = (event: MessageEvent) => {
+      const allowedOrigin =
+        event.origin === window.location.origin ||
+        event.origin.endsWith('.run.app') ||
+        event.origin.startsWith('http://localhost');
+      if (!allowedOrigin) return;
+      const msg = event.data;
+      if (!msg || typeof msg !== 'object') return;
+      if (msg.type === 'GITHUB_GIST_OAUTH_SUCCESS' && msg.token) {
+        connectAndVerifyGithubToken(String(msg.token), { skipConsentCheck: true });
+      } else if (msg.type === 'GITHUB_GIST_OAUTH_ERROR') {
+        showToast(String(msg.error || t('Autorizimi me GitHub Gist u anulua.', 'GitHub Gist authorization was cancelled.')));
+      }
+    };
+    window.addEventListener('message', onOAuthMessage);
+    return () => window.removeEventListener('message', onOAuthMessage);
+  }, []);
+
+  const startGithubGistOAuth = async (mode: 'login' | 'signup') => {
+    requireCloudTermsConsent('gist', async () => {
+      if (Capacitor.isNativePlatform() || !githubOAuthConfigured) {
+        const targetUrl =
+          mode === 'signup'
+            ? 'https://github.com/signup'
+            : 'https://github.com/settings/tokens/new?scopes=gist&description=NoteBook3+Private+Gist+Cloud';
+        externalNavUntilRef.current = Date.now() + 180000;
+        const link = document.createElement('a');
+        link.href = targetUrl;
+        link.target = '_blank';
+        link.rel = 'noopener noreferrer';
+        document.body.appendChild(link);
+        link.click();
+        link.remove();
+        showToast(
+          mode === 'signup'
+            ? t('Krijoni llogarinë GitHub, pastaj gjeneroni një Token vetëm me lejen gist.', 'Create your GitHub account, then generate a Token with gist scope only.')
+            : t('Autorizoni lejen gist në GitHub dhe ngjisni Token-in këtu.', 'Authorize gist scope on GitHub and paste the Token here.')
+        );
+        return;
+      }
+      try {
+        externalNavUntilRef.current = Date.now() + 180000;
+        const res = await fetch(`/api/auth/github/url?mode=${mode}`);
+        const data = await res.json().catch(() => null);
+        if (!res.ok || !data?.url) {
+          showToast(data?.error || t('OAuth nuk është konfiguruar ende; përdorni lidhjen me Token gist.', 'OAuth not configured yet; use direct gist Token login.'));
+          return;
+        }
+        const popup = window.open(data.url, 'nb3_github_gist_oauth', 'width=540,height=700');
+        if (!popup) {
+          showToast(t('Ju lutem lejoni popups ose përdorni butonin Krijo Token (gist).', 'Please allow popups or use Create Token (gist) button.'));
+        }
+      } catch {
+        showToast(t('Gabim gjatë hapjes së GitHub Gist OAuth.', 'Error opening GitHub Gist OAuth.'));
+      }
+    });
+  };
 
   // Universal In-App Confirm Dialog (replaces native browser confirm/alert popups)
   const [confirmDialog, setConfirmDialog] = React.useState<{
@@ -2420,7 +2686,7 @@ export function Notepad() {
   );
   const [language, setLanguage] = useState<'sq' | 'en' | 'el'>(() => {
     const saved = localStorage.getItem('grid_lang') || localStorage.getItem('language');
-    return saved === 'en' || saved === 'el' || saved === 'sq' ? saved : 'sq';
+    return saved === 'en' || saved === 'el' || saved === 'sq' ? saved : 'en';
   });
   useEffect(() => {
     try {
@@ -3568,8 +3834,10 @@ const handleSaveLabelModal = () => {
   const fileInputBackupRef = useRef<HTMLInputElement | null>(null);
   const handleUnifiedCloudSync = async () => {
      if (!user) {
-        showToast(t("Ju lutem kyçuni me Email/Password ose Google për të sinkronizuar të dhënat.", "Please sign in with Email/Password or Google to sync your data."));
-        setAuthModal(true);
+        requireCloudTermsConsent('firebase', () => {
+          showToast(t("Ju lutem kyçuni me Email/Password për të sinkronizuar Firebase Cloud.", "Please sign in with Email/Password to sync Firebase Cloud."));
+          setAuthModal(true);
+        });
         return;
      }
      const mail = getActiveUid()!;
@@ -3728,14 +3996,7 @@ const handleSaveLabelModal = () => {
         if (typeof remote.textWeight === 'number' && remoteIsNewer) {
            mergedTextWeight = remote.textWeight;
         }
-        if (remote.gistToken && !gistToken) {
-           setGistToken(remote.gistToken);
-           localStorage.setItem('grid_notepad_gist_token', remote.gistToken);
-        }
-        if (remote.gistId && !gistId) {
-           setGistId(remote.gistId);
-           localStorage.setItem('grid_notepad_gist_id', remote.gistId);
-        }
+        // Firebase & GitHub Gist have completely independent users: never import Gist credentials from Firebase
         if (remote.pin && !localStorage.getItem('grid_notepad_pin')) {
            localStorage.setItem('grid_notepad_pin', remote.pin);
         }
@@ -3991,8 +4252,6 @@ const handleSaveLabelModal = () => {
         });
      }
      const rawPin = localStorage.getItem('grid_notepad_pin') || null;
-     const rawGistToken = gistToken || localStorage.getItem('grid_notepad_gist_token') || null;
-     const rawGistId = gistId || localStorage.getItem('grid_notepad_gist_id') || null;
      const rawGeminiKey = userGeminiKey || localStorage.getItem('grid_notepad_gemini_key') || null;
      let safePads: any[] = [];
      try {
@@ -4021,8 +4280,8 @@ const handleSaveLabelModal = () => {
         textSize: Number.isFinite(latestTextSizeRef.current) ? latestTextSizeRef.current : (Number.isFinite(textSize) ? textSize : 12),
         textWeight: Number.isFinite(latestTextWeightRef.current) ? latestTextWeightRef.current : (Number.isFinite(textWeight) ? textWeight : 400),
         pin: rawPin ? String(rawPin).slice(0, 100) : null,
-        gistToken: rawGistToken ? String(rawGistToken).slice(0, 200) : null,
-        gistId: rawGistId ? String(rawGistId).slice(0, 200) : null,
+        gistToken: null,
+        gistId: null,
         geminiKey: rawGeminiKey ? String(rawGeminiKey).slice(0, 200) : null,
         settingsUpdatedAt: getLocalSettingsUpdatedAt() || new Date().toISOString()
      });
@@ -5761,64 +6020,66 @@ const exportChatResponseToPdf = async () => {
       textWeight: finalTextWeight,
       settingsUpdatedAt: getLocalSettingsUpdatedAt() || new Date().toISOString(),
       pin: localStorage.getItem('grid_notepad_pin') || null,
-      gistToken: gistToken || localStorage.getItem('grid_notepad_gist_token') || null,
-      gistId: gistId || localStorage.getItem('grid_notepad_gist_id') || null,
+      gistToken: null,
+      gistId: null,
       geminiKey: userGeminiKey || localStorage.getItem('grid_notepad_gemini_key') || null
     };
-    if (idToken) {
-      payloadObj.idToken = idToken;
-    }
-    const payload = JSON.stringify(payloadObj);
-    const endpoints = getApiEndpoints('/api/cloud/sync');
     let serverSuccess = false;
-    for (const ep of endpoints) {
-      appendDebugLog(`📡 [Google Cloud Sync] Po provohet lidhja me endpoint: ${ep}`);
-      try {
-        const headers: Record<string, string> = { 'Content-Type': 'application/json' };
-        if (idToken) {
-          headers['Authorization'] = `Bearer ${idToken}`;
-        }
-        const res = await fetch(ep, {
-          method: 'POST',
-          headers,
-          body: payload
-        });
-        const contentType = res.headers.get('content-type') || '';
-        if (res.ok && contentType.includes('application/json')) {
-          serverSuccess = true;
-          appendDebugLog(`✅ [Google Cloud Sync] Ruajtja u krye me sukses në Google Cloud (HTTP ${res.status}) te: ${ep}`);
-          break;
-        } else if (res.ok) {
-          appendDebugLog(`⚠️ [Google Cloud Sync] Endpoint ${ep} ktheu HTML (SPA Fallback) e jo JSON. Po provohet tjetri...`);
-        } else {
-          appendDebugLog(`⚠️ [Google Cloud Sync] Status jo-ok (${res.status}) nga ${ep}`);
-        }
-      } catch (e: any) {
-        console.warn("Google Cloud sync error:", ep, e);
-        appendDebugLog(`❌ [Google Cloud Sync] Gabim lidhje me ${ep}: ${e.message}`);
-      }
-    }
-
     let firestoreSuccess = false;
-    if (auth.currentUser && navigator.onLine && !isFirestoreQuotaPaused()) {
-      firestoreSuccess = await syncToFirestore(
-        docs,
-        deletedDocIds,
-        finalBlueText,
-        finalSecretList,
-        finalCustomLabels,
-        finalNotesColor,
-        finalTextColorMode,
-        finalTrashItems,
-        silent,
-        finalLabelHighlights
-      );
+    if ((user || auth.currentUser) && onlineViewRef.current !== 'gist') {
+      if (idToken) {
+        payloadObj.idToken = idToken;
+      }
+      const payload = JSON.stringify(payloadObj);
+      const endpoints = getApiEndpoints('/api/cloud/sync');
+      for (const ep of endpoints) {
+        appendDebugLog(`📡 [Google Cloud Sync] Po provohet lidhja me endpoint: ${ep}`);
+        try {
+          const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+          if (idToken) {
+            headers['Authorization'] = `Bearer ${idToken}`;
+          }
+          const res = await fetch(ep, {
+            method: 'POST',
+            headers,
+            body: payload
+          });
+          const contentType = res.headers.get('content-type') || '';
+          if (res.ok && contentType.includes('application/json')) {
+            serverSuccess = true;
+            appendDebugLog(`✅ [Google Cloud Sync] Ruajtja u krye me sukses në Google Cloud (HTTP ${res.status}) te: ${ep}`);
+            break;
+          } else if (res.ok) {
+            appendDebugLog(`⚠️ [Google Cloud Sync] Endpoint ${ep} ktheu HTML (SPA Fallback) e jo JSON. Po provohet tjetri...`);
+          } else {
+            appendDebugLog(`⚠️ [Google Cloud Sync] Status jo-ok (${res.status}) nga ${ep}`);
+          }
+        } catch (e: any) {
+          console.warn("Google Cloud sync error:", ep, e);
+          appendDebugLog(`❌ [Google Cloud Sync] Gabim lidhje me ${ep}: ${e.message}`);
+        }
+      }
+
+      if (auth.currentUser && navigator.onLine && !isFirestoreQuotaPaused()) {
+        firestoreSuccess = await syncToFirestore(
+          docs,
+          deletedDocIds,
+          finalBlueText,
+          finalSecretList,
+          finalCustomLabels,
+          finalNotesColor,
+          finalTextColorMode,
+          finalTrashItems,
+          silent,
+          finalLabelHighlights
+        );
+      }
     }
 
     let gistSuccess = false;
     const activeGistToken = gistToken || localStorage.getItem('grid_notepad_gist_token');
     const activeGistId = gistId || localStorage.getItem('grid_notepad_gist_id');
-    if (activeGistToken && activeGistId && !isGistSyncingRef.current) {
+    if (onlineViewRef.current !== 'cloud' && activeGistToken && activeGistId && !isGistSyncingRef.current) {
         isGistSyncingRef.current = true;
         try {
            gistSuccess = await saveToGist(docs, true, finalBlueText, finalSecretList, finalCustomLabels, finalNotesColor, finalTextColorMode, finalTrashItems, finalLabelHighlights);
@@ -5894,34 +6155,37 @@ const exportChatResponseToPdf = async () => {
 
      setIsOnlineAutoSyncing(true);
      try {
-        const cloudOk = await syncWithGoogleCloud(
-           finalDocs,
-           true,
-           finalBlue,
-           finalSecrets,
-           finalLabels,
-           deletedDocIds,
-           finalNotesColor,
-           finalTrash,
-           finalLabelHighlights
-        );
-        // Ensure Gist is also updated even if syncWithGoogleCloud skipped or is in Gist mode
-        const activeGistToken = gistToken || localStorage.getItem('grid_notepad_gist_token');
-        const activeGistId = gistId || localStorage.getItem('grid_notepad_gist_id');
-        if (onlineView === 'gist' && activeGistToken && !activeGistId) {
-           await saveToGist(finalDocs, true, finalBlue, finalSecrets, finalLabels, finalNotesColor, textColorMode, finalTrash, finalLabelHighlights);
+        let syncOk = false;
+        if (onlineViewRef.current === 'gist' || onlineView === 'gist') {
+           const activeGistToken = gistToken || localStorage.getItem('grid_notepad_gist_token');
+           if (activeGistToken) {
+              syncOk = await saveToGist(finalDocs, true, finalBlue, finalSecrets, finalLabels, finalNotesColor, textColorMode, finalTrash, finalLabelHighlights);
+           }
+        } else {
+           syncOk = await syncWithGoogleCloud(
+              finalDocs,
+              true,
+              finalBlue,
+              finalSecrets,
+              finalLabels,
+              deletedDocIds,
+              finalNotesColor,
+              finalTrash,
+              finalLabelHighlights
+           );
         }
         if (!silent) {
-           if (cloudOk) {
+           if (syncOk) {
+              const targetLabel = (onlineViewRef.current === 'gist' || onlineView === 'gist') ? 'GitHub Gist' : 'Firebase Cloud';
               showToast(t(
-                  `⚡ Ndryshimet online (${finalDocs.length} lista, ${finalLabels.length} etiketa, ${finalTrash.length} në kosh) u ruajtën në Cloud, Firebase & Gist!`,
-                  `⚡ Online changes (${finalDocs.length} lists, ${finalLabels.length} labels, ${finalTrash.length} in trash) saved to Cloud, Firebase & Gist!`
+                  `⚡ Ndryshimet online (${finalDocs.length} lista, ${finalLabels.length} etiketa, ${finalTrash.length} në kosh) u ruajtën në ${targetLabel}!`,
+                  `⚡ Online changes (${finalDocs.length} lists, ${finalLabels.length} labels, ${finalTrash.length} in trash) saved to ${targetLabel}!`
               ));
            } else {
               showToast(t("⚠️ Nuk u arrit lidhja me serverin online.", "⚠️ Could not reach the online server."));
            }
         }
-        return cloudOk;
+        return syncOk;
      } finally {
         setIsOnlineAutoSyncing(false);
      }
@@ -6566,8 +6830,6 @@ const exportChatResponseToPdf = async () => {
       let restoredLabelsAccum: string[] = [];
       let restoredTrashAccum: TrashItem[] = [];
       let restoredSecretsCount = 0;
-      let restoredGistToken = gistToken || localStorage.getItem('grid_notepad_gist_token') || '';
-      let restoredGistId = gistId || localStorage.getItem('grid_notepad_gist_id') || '';
 
       const applyLocalSetting = (s: any) => {
          if (!s) return;
@@ -6625,16 +6887,7 @@ const exportChatResponseToPdf = async () => {
          if (s.pin) {
             localStorage.setItem('grid_notepad_pin', s.pin);
          }
-         if (s.gistToken && !restoredGistToken) {
-            restoredGistToken = s.gistToken;
-            setGistToken(s.gistToken);
-            localStorage.setItem('grid_notepad_gist_token', s.gistToken);
-         }
-         if (s.gistId && !restoredGistId) {
-            restoredGistId = s.gistId;
-            setGistId(s.gistId);
-            localStorage.setItem('grid_notepad_gist_id', s.gistId);
-         }
+         // Firebase & GitHub Gist use separate independent user accounts
          if (s.geminiKey && !userGeminiKey) {
             setUserGeminiKey(s.geminiKey);
             localStorage.setItem('grid_notepad_gemini_key', s.geminiKey);
@@ -6669,13 +6922,6 @@ const exportChatResponseToPdf = async () => {
             latestTextColorModeRef.current = curr.textColor || 'default';
           }
         }
-      } else if (restoredGistToken && restoredGistId) {
-        const gistFallbackOk = await loadFromGist(true);
-        if (gistFallbackOk) {
-          setIsFetchingCloud(false);
-          if (!silent) showToast(t("⚡ Të dhënat u rikthyen nga GitHub Gist & Cloud!", "⚡ Data restored from GitHub Gist & Cloud!"));
-          return true;
-        }
       }
       localStorage.removeItem(PENDING_SYNC_KEY);
       localStorage.removeItem(PENDING_DELETES_KEY);
@@ -6691,14 +6937,8 @@ const exportChatResponseToPdf = async () => {
       return true;
     }
 
-    if (gistToken && gistId) {
-      const gistOk = await loadFromGist(silent);
-      setIsFetchingCloud(false);
-      return gistOk;
-    }
-
     setIsFetchingCloud(false);
-    if (!silent) showToast(t("Nuk u gjet asnjë dokument në Cloud.", "No documents found in Cloud."));
+    if (!silent) showToast(t("Nuk u gjet asnjë dokument në Firebase Cloud.", "No documents found in Firebase Cloud."));
     return false;
   };
   const fetchCloudDocs = async (uid: string) => {
@@ -7060,14 +7300,6 @@ const exportChatResponseToPdf = async () => {
                   if (data.pin) {
                      localStorage.setItem('grid_notepad_pin', data.pin);
                   }
-                  if (data.gistToken) {
-                     setGistToken(data.gistToken);
-                     localStorage.setItem('grid_notepad_gist_token', data.gistToken);
-                  }
-                  if (data.gistId) {
-                     setGistId(data.gistId);
-                     localStorage.setItem('grid_notepad_gist_id', data.gistId);
-                  }
                   if (data.geminiKey) {
                      setUserGeminiKey(data.geminiKey);
                      localStorage.setItem('grid_notepad_gemini_key', data.geminiKey);
@@ -7234,7 +7466,7 @@ const exportChatResponseToPdf = async () => {
      }, 60000); // every 60 seconds
      return () => clearInterval(interval);
   }, [documents, blueText]);
-  const handleEmailAuth = async (e?: React.FormEvent, modeOverride?: 'login' | 'signup') => {
+  const handleEmailAuth = async (e?: React.FormEvent, modeOverride?: 'login' | 'signup', options?: { skipConsentCheck?: boolean }) => {
       if (e && typeof e.preventDefault === 'function') {
           e.preventDefault();
       }
@@ -7251,6 +7483,12 @@ const exportChatResponseToPdf = async () => {
           const msg = t("Fjalëkalimi duhet të ketë të paktën 6 karaktere.", "Password must be at least 6 characters.");
           setAuthError({ code: 'auth/weak-password', message: msg, provider: 'email' });
           showToast(msg);
+          return;
+      }
+      if (!options?.skipConsentCheck && !cloudTermsAcceptedRef.current) {
+          requireCloudTermsConsent('firebase', () => {
+              handleEmailAuth(undefined, modeOverride, { skipConsentCheck: true });
+          });
           return;
       }
       setAuthError(null);
@@ -7320,10 +7558,16 @@ const exportChatResponseToPdf = async () => {
           setIsAuthSubmitting(false);
       }
   };
-  const connectAndVerifyGithubToken = async (rawToken: string): Promise<boolean> => {
+  const connectAndVerifyGithubToken = async (rawToken: string, options?: { skipConsentCheck?: boolean }): Promise<boolean> => {
       const cleanToken = rawToken.trim();
       if (!cleanToken) {
-          showToast(t("Ju lutem vendosni GitHub Token (PAT)!", "Please enter a GitHub Token (PAT)!"));
+          showToast(t("Ju lutem vendosni GitHub Token (PAT) me lejen gist!", "Please enter a GitHub Token (PAT) with gist scope!"));
+          return false;
+      }
+      if (!options?.skipConsentCheck && !cloudTermsAcceptedRef.current) {
+          requireCloudTermsConsent('gist', () => {
+              connectAndVerifyGithubToken(cleanToken, { skipConsentCheck: true });
+          });
           return false;
       }
       if (!navigator.onLine) {
@@ -7333,7 +7577,7 @@ const exportChatResponseToPdf = async () => {
           return true;
       }
       setIsGistConnecting(true);
-      showToast(t("Duke verifikuar llogarinë GitHub & aksesin Gist...", "Verifying GitHub account & Gist scope..."));
+      showToast(t("Duke verifikuar llogarinë GitHub & aksesin privat Gist...", "Verifying GitHub account & private Gist scope..."));
       try {
           const userRes = await fetch('https://api.github.com/user', {
               headers: {
@@ -7350,20 +7594,37 @@ const exportChatResponseToPdf = async () => {
           }
           const ghUser = await userRes.json();
           const oauthScopes = userRes.headers.get('x-oauth-scopes') || '';
-          if (oauthScopes && !oauthScopes.split(',').map(s => s.trim()).includes('gist')) {
+          const parsedScopes = oauthScopes.split(',').map(s => s.trim()).filter(Boolean);
+          if (parsedScopes.length > 0 && !parsedScopes.includes('gist')) {
               showToast(t("Kujdes: Ky Token nuk ka fushëveprimin 'gist'! Ju lutem zgjidhni kutinë 'gist' te GitHub.", "Warning: This Token does not include the 'gist' scope! Check 'gist' on GitHub."));
               return false;
           }
-          setGithubUser(ghUser);
-          localStorage.setItem('grid_notepad_github_user', JSON.stringify(ghUser));
+          const prevLogin = String(githubUser?.login || '').toLowerCase();
+          const nextLogin = String(ghUser?.login || '').toLowerCase();
+          const isDifferentGithubUser = Boolean(prevLogin && nextLogin && prevLogin !== nextLogin);
+
+          const minimalGhUser = {
+              id: ghUser.id,
+              login: ghUser.login,
+              name: ghUser.name || ghUser.login,
+              avatar_url: ghUser.avatar_url,
+          };
+          setGithubUser(minimalGhUser);
+          localStorage.setItem('grid_notepad_github_user', JSON.stringify(minimalGhUser));
           setGistToken(cleanToken);
           setTempGistToken(cleanToken);
           localStorage.setItem('grid_notepad_gist_token', cleanToken);
 
-          let activeGistId = (gistId || localStorage.getItem('grid_notepad_gist_id') || '').trim();
+          let activeGistId = isDifferentGithubUser
+              ? getSavedGistIdForUser(ghUser.login)
+              : (getSavedGistIdForUser(ghUser.login) || gistId || localStorage.getItem('grid_notepad_gist_id') || '').trim();
+          if (isDifferentGithubUser && !activeGistId) {
+              setGistId('');
+              localStorage.removeItem('grid_notepad_gist_id');
+          }
           if (!activeGistId) {
               try {
-                  const gistsRes = await fetch('https://api.github.com/gists?per_page=15', {
+                  const gistsRes = await fetch('https://api.github.com/gists?per_page=30', {
                       headers: {
                           'Authorization': `token ${cleanToken}`,
                           'Accept': 'application/vnd.github.v3+json'
@@ -7372,17 +7633,21 @@ const exportChatResponseToPdf = async () => {
                   if (gistsRes.ok) {
                       const gistsList = await gistsRes.json();
                       if (Array.isArray(gistsList)) {
-                          const existingNb3 = gistsList.find((g: any) => g?.files && g.files['grid_notepad_backup.json']);
-                          if (existingNb3?.id) {
-                              activeGistId = existingNb3.id;
-                              setGistId(activeGistId);
-                              localStorage.setItem('grid_notepad_gist_id', activeGistId);
+                          const existingPrivateNb3 = gistsList.find(
+                              (g: any) => g?.public === false && g?.files && g.files['grid_notepad_backup.json']
+                          ) || gistsList.find((g: any) => g?.files && g.files['grid_notepad_backup.json']);
+                          if (existingPrivateNb3?.id) {
+                              activeGistId = existingPrivateNb3.id;
                           }
                       }
                   }
               } catch {}
           }
-          if (!activeGistId) {
+          if (activeGistId) {
+              setGistId(activeGistId);
+              localStorage.setItem('grid_notepad_gist_id', activeGistId);
+              saveGistIdForUser(ghUser.login, activeGistId);
+          } else {
               const docsToPush = latestDocsRef.current.length > 0 ? latestDocsRef.current : documents;
               await saveToGist(
                   docsToPush,
@@ -7395,7 +7660,7 @@ const exportChatResponseToPdf = async () => {
                   latestTrashItemsRef.current
               );
           }
-          showToast(t(`✓ U lidh me GitHub (@${ghUser.login}) & Gist është aktiv!`, `✓ Connected to GitHub (@${ghUser.login}) & Gist is active!`));
+          showToast(t(`✓ U lidh me GitHub Gist privat (@${ghUser.login})!`, `✓ Connected to private GitHub Gist (@${ghUser.login})!`));
           return true;
       } catch (err: any) {
           showToast(t("Gabim rrjeti gjatë lidhjes me GitHub!", "Network error while connecting to GitHub!"));
@@ -7487,11 +7752,17 @@ const exportChatResponseToPdf = async () => {
       }));
       showToast(t('🔓 Verifikimi i sigurisë u krye! Show View është hapur.', '🔓 Security verification passed! Show View is open.'));
   };
-  const handleAnonymousAuth = async () => {
+  const handleAnonymousAuth = async (options?: { skipConsentCheck?: boolean }) => {
+      if (!options?.skipConsentCheck && !cloudTermsAcceptedRef.current) {
+          requireCloudTermsConsent('firebase', () => {
+              handleAnonymousAuth({ skipConsentCheck: true });
+          });
+          return;
+      }
       try {
-          showToast(t("Po lidhemi me Cloud...", "Connecting to Cloud..."));
+          showToast(t("Po lidhemi me Firebase Cloud...", "Connecting to Firebase Cloud..."));
           await hookAnonymousLogin();
-          showToast(t("Hyrje e shpejtë e suksesshme! Llogaria Cloud u aktivizua.", "Quick sign-in successful! Cloud account activated."));
+          showToast(t("Hyrje e shpejtë e suksesshme! Llogaria Firebase Cloud u aktivizua.", "Quick sign-in successful! Firebase Cloud account activated."));
           localStorage.setItem('grid_cloud_sync_freq', '500');
           setCloudSyncFrequency(500);
           localStorage.removeItem('grid_notepad_custom_uid');
@@ -11074,7 +11345,7 @@ const exportChatResponseToPdf = async () => {
              .map(d => ({ id: d.id, title: d.title, updatedAt: d.updatedAt }))
        }));
        const backupData = {
-          version: '1.6.1',
+          version: APP_VERSION,
           exportedAt: new Date().toISOString(),
           documents: docsSnapshot,
           customLabels: exportedLabels,
@@ -11281,9 +11552,6 @@ const exportChatResponseToPdf = async () => {
        setOnlineTrashItems(trashToPush);
        setOnlineNotesColor(notesColorToPush);
        localStorage.setItem('grid_notepad_last_backup_at', new Date().toISOString());
-       if (user && navigator.onLine) {
-          syncWithGoogleCloud(docsToPush, true, blueToPush, secretsToPush, labelsToPush, getPendingDeletes(), notesColorToPush, trashToPush).catch(console.error);
-       }
     }
     setIsSaving(false);
     setAutoSaveMsg(gistOk ? t('Ngarkuar në Gist!', 'Uploaded to Gist!') : t('Gabim!', 'Error!'));
@@ -11406,7 +11674,7 @@ const exportChatResponseToPdf = async () => {
                      .map(d => ({ id: d.id, title: d.title, updatedAt: d.updatedAt }))
                }));
                const data = {
-                   version: '1.6.1',
+                   version: APP_VERSION,
                    exportedAt: new Date().toISOString(),
                    documents: docsSnapshot,
                    blueText: latestBlueTextRef.current,
@@ -11941,17 +12209,52 @@ const exportChatResponseToPdf = async () => {
         return (
            <div className="w-full max-w-md mx-auto my-auto p-4 sm:p-6 flex flex-col items-center justify-center text-center space-y-3">
               <Github className="w-7 h-7 text-blue-500" />
-              <h3 className="text-xs sm:text-sm font-bold">{t('Lidh GitHub Gist', 'Connect GitHub Gist')}</h3>
+              <div className="space-y-1">
+                 <h3 className="text-xs sm:text-sm font-bold">{t('Llogari Private GitHub Gist Cloud', 'Private GitHub Gist Cloud Account')}</h3>
+                 <span className="inline-block text-[10px] font-bold px-2 py-0.5 rounded-full bg-blue-500/10 text-blue-500 border border-blue-500/20">
+                    {t('Vetëm scope: gist · Gist Privat (Pa akses në repo)', 'Scope: gist only · Private Gist (No repo access)')}
+                 </span>
+              </div>
               <p className="text-[11px] text-zinc-500 leading-tight">
-                 {t('Lidhuni me llogarinë tuaj GitHub për të sinkronizuar shënimet tuaja në Gist.', 'Connect your GitHub account to sync your notes on Gist.')}
+                 {t('Përdorues i veçantë vetëm për ruajtjen e dokumenteve në Gist privat (i ndarë nga Firebase).', 'Dedicated user account solely for private Gist document backup (separate from Firebase).')}
               </p>
               
               <div className="w-full space-y-2.5 p-3.5 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-zinc-500/5 text-left">
                   {!gistToken ? (
                      <>
+                        <div className="grid grid-cols-2 gap-1.5 p-1 rounded-xl bg-zinc-500/10">
+                           <button
+                              type="button"
+                              onClick={() => setGistAuthMode('signup')}
+                              className={`py-1.5 rounded-lg text-[11px] font-bold transition-all ${
+                                 gistAuthMode === 'signup' ? 'bg-blue-600 text-white shadow-sm' : 'text-zinc-500 hover:text-zinc-800 dark:hover:text-zinc-200'
+                              }`}
+                           >
+                              {t('Krijo Llogari (Sign Up)', 'Sign Up')}
+                           </button>
+                           <button
+                              type="button"
+                              onClick={() => setGistAuthMode('login')}
+                              className={`py-1.5 rounded-lg text-[11px] font-bold transition-all ${
+                                 gistAuthMode === 'login' ? 'bg-blue-600 text-white shadow-sm' : 'text-zinc-500 hover:text-zinc-800 dark:hover:text-zinc-200'
+                              }`}
+                           >
+                              {t('Kyçu (Login)', 'Login')}
+                           </button>
+                        </div>
+                        <button
+                           type="button"
+                           onClick={() => startGithubGistOAuth(gistAuthMode)}
+                           className="w-full py-2 px-3 bg-zinc-900 hover:bg-zinc-800 dark:bg-white dark:hover:bg-zinc-100 text-white dark:text-zinc-900 text-xs font-extrabold rounded-lg transition-all flex items-center justify-center gap-1.5 shadow-sm"
+                        >
+                           <Github className="w-4 h-4 shrink-0" />
+                           {gistAuthMode === 'signup'
+                              ? t('Sign Up për Cloud Gist (Vetëm gist)', 'Sign Up for Cloud Gist (gist only)')
+                              : t('Login në Cloud Gist (Vetëm gist)', 'Login to Cloud Gist (gist only)')}
+                        </button>
                         <div>
                            <label className="block text-[10px] font-bold text-zinc-400 uppercase tracking-wider mb-1">
-                              GitHub Personal Access Token (PAT)
+                              GitHub Gist Token (scope: gist)
                            </label>
                            <input
                               type="password"
@@ -11960,12 +12263,17 @@ const exportChatResponseToPdf = async () => {
                               onChange={(e) => {
                                  setTempGistToken(e.target.value);
                               }}
+                              onKeyDown={(e) => {
+                                 if (e.key === 'Enter') {
+                                    connectAndVerifyGithubToken(tempGistToken);
+                                 }
+                              }}
                               className={`w-full px-3 py-2 rounded-lg border text-xs outline-none focus:border-accent-500 transition-colors ${
                                  isDark ? "bg-zinc-900 border-zinc-800 text-white" : "bg-white border-zinc-300 text-zinc-900"
                               }`}
                            />
                            <p className="text-[10px] text-zinc-500 mt-1">
-                              {t('Krijo një token me akses', 'Create a token with')} <code className="bg-zinc-500/10 px-1 py-0.5 rounded">gist</code> {t('në github.com/settings/tokens', 'scope at github.com/settings/tokens')}
+                              {t('Përdorni vetëm lejen', 'Use only')} <code className="bg-zinc-500/10 px-1 py-0.5 rounded">gist</code> {t('në github.com/settings/tokens', 'scope at github.com/settings/tokens')}
                            </p>
                            <button
                               type="button"
@@ -11983,7 +12291,7 @@ const exportChatResponseToPdf = async () => {
                            className="w-full py-2 bg-blue-600 hover:bg-blue-500 disabled:opacity-60 text-white text-xs font-bold rounded-lg transition-colors active:scale-95 shadow-md shadow-blue-500/10 flex items-center justify-center gap-1.5"
                         >
                            {isGistConnecting && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
-                           {t('Vazhdo & Kontrollo Tokenin', 'Continue & Verify Token')}
+                           {t('Lidhu & Aktivizo Gist Privat', 'Connect & Activate Private Gist')}
                         </button>
                      </>
                   ) : (
@@ -11998,7 +12306,7 @@ const exportChatResponseToPdf = async () => {
                                     <img src={githubUser.avatar_url} alt="avatar" className="w-10 h-10 rounded-full border border-zinc-500/20" referrerPolicy="no-referrer" />
                                     <div className="flex flex-col">
                                        <span className="text-xs font-bold text-zinc-800 dark:text-zinc-200 leading-snug">{githubUser.name || githubUser.login}</span>
-                                       <span className="text-[10px] text-zinc-500">@{githubUser.login} • GitHub</span>
+                                       <span className="text-[10px] text-zinc-500">@{githubUser.login} • Private Gist</span>
                                     </div>
                                  </>
                               ) : (
@@ -12018,10 +12326,11 @@ const exportChatResponseToPdf = async () => {
                                  setGistId('');
                                  setTempGistId('');
                                  setGithubUser(null);
+                                 setGistViewerContent(null);
                                  localStorage.removeItem('grid_notepad_gist_token');
                                  localStorage.removeItem('grid_notepad_gist_id');
                                  localStorage.removeItem('grid_notepad_github_user');
-                                 showToast(t("U shkëputët nga GitHub!", "Disconnected from GitHub!"));
+                                 showToast(t("U shkëputët nga GitHub Gist!", "Disconnected from GitHub Gist!"));
                               }}
                               className="text-[10px] font-bold text-red-500 hover:underline p-1"
                            >
@@ -12030,7 +12339,7 @@ const exportChatResponseToPdf = async () => {
                         </div>
                         <div className="flex items-center gap-1 text-[10px] text-emerald-500 font-bold px-1">
                            <span className="w-2 h-2 rounded-full bg-emerald-500 animate-ping"></span>
-                           <span>{t('Lidhur me sukses në GitHub!', 'Successfully connected to GitHub!')}</span>
+                           <span>{t('Lidhur në Gist Privat (public: false)!', 'Connected to Private Gist (public: false)!')}</span>
                         </div>
                         <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1">
                            <div className={`p-2 rounded-lg border flex flex-col justify-between gap-1 ${
@@ -17467,7 +17776,7 @@ const exportChatResponseToPdf = async () => {
                                </button>
                             </div>
                             {/* Form fields */}
-                            <form onSubmit={handleEmailAuth} className="space-y-3">
+                            <form onSubmit={(e) => handleEmailAuth(e)} className="space-y-3">
                                <div>
                                   <label className="block text-[11px] font-bold text-zinc-400 uppercase tracking-wider mb-1">
                                      {t('Adresa Email', 'Email Address')}
@@ -17530,7 +17839,7 @@ const exportChatResponseToPdf = async () => {
                             <div className="grid grid-cols-1 gap-2">
                                <button
                                   type="button"
-                                  onClick={handleAnonymousAuth}
+                                  onClick={() => handleAnonymousAuth()}
                                   className={`py-2.5 px-4 rounded-xl border text-xs font-bold flex items-center justify-center gap-2 transition-all ${
                                      isDark 
                                         ? "bg-zinc-900 border-zinc-800 text-zinc-200 hover:bg-zinc-800" 
@@ -18835,23 +19144,23 @@ const exportChatResponseToPdf = async () => {
                          </div>
                       )}
                    </div>
-                   {/* GitHub Gist Backup - Google Cloud Gist Style */}
+                   {/* GitHub Gist Backup - Dedicated Private Gist Cloud Account (Independent of Firebase) */}
                      <div className={`p-5 rounded-2xl border space-y-4 shadow-sm transition-all ${isDark ? "bg-zinc-950/40 border-blue-900/40 hover:border-blue-900/60" : "bg-blue-50/25 border-blue-100 hover:border-blue-200"}`}>
                         <div className="flex items-center justify-between flex-wrap gap-2">
                            <h4 className={`font-extrabold text-sm sm:text-base flex items-center gap-2 text-blue-600 dark:text-blue-400`}>
                               <Github className="w-5 h-5 text-zinc-900 dark:text-white shrink-0" />
-                              Gist Cloud Connector
+                              GitHub Gist Cloud (Private)
                            </h4>
                            <span className={`text-[10px] font-mono px-2 py-0.5 rounded-full uppercase tracking-wider font-semibold border ${
                               gistToken ? "bg-blue-500/10 text-blue-500 border-blue-500/20" : "bg-zinc-500/10 text-zinc-500 border-zinc-500/20"
                            }`}>
-                              {gistToken ? t("I LIDHUR (ACTIVE)", "CONNECTED (ACTIVE)") : t("I PALIDHUR (OFFLINE)", "DISCONNECTED (OFFLINE)")}
+                              {gistToken ? t("I LIDHUR (PRIVAT)", "CONNECTED (PRIVATE)") : t("I PALIDHUR (OFFLINE)", "DISCONNECTED (OFFLINE)")}
                            </span>
                         </div>
                         <p className={`text-xs sm:text-sm leading-relaxed ${isDark ? "text-zinc-400" : "text-zinc-600"}`}>
-                           {t('Platforma e Gist-it e Integruar me Google Cloud. Shënimet tuaja ruhen në dy skedarë:', 'Integrated Cloud Gist platform. Your notes are stored in two files:')}{' '}
-                           <span className="font-semibold text-emerald-500">JSON</span> {t('(për sinkronizim automatik) dhe', '(for auto-sync) and')}{' '}
-                           <span className="font-semibold text-blue-500">Markdown (.md)</span> {t('si manual notebook i lexueshëm direkt në profilin tuaj GitHub.', 'as a readable notebook directly in your GitHub profile.')}
+                           {t('Llogari e veçantë e izoluar nga Firebase, vetëm me lejen', 'Dedicated account isolated from Firebase, scoped strictly to')}{' '}
+                           <code className="px-1 py-0.5 rounded bg-zinc-500/15 font-mono text-[11px]">gist</code>{' '}
+                           {t('(pa shfletim repo/projektesh). Të gjitha dokumentet ruhen në Gist privat (public: false) në formatin JSON + Markdown.', '(no repo/project browsing). All documents sync to a private Gist (public: false) as JSON + Markdown.')}
                         </p>
                         {gistToken ? (
                            <div className="space-y-4 w-full text-left">
@@ -18864,13 +19173,13 @@ const exportChatResponseToPdf = async () => {
                                           <img src={githubUser.avatar_url} alt="avatar" className="w-8 h-8 rounded-full border border-zinc-500/20" referrerPolicy="no-referrer" />
                                           <div className="flex flex-col">
                                              <span className="text-xs font-bold text-zinc-800 dark:text-zinc-200 leading-snug">{githubUser.name || githubUser.login}</span>
-                                             <span className="text-[10px] text-zinc-500">@{githubUser.login} • Gist Stream: {gistId ? `${gistId.substring(0,8)}...` : t('Pa lidhur', 'Not linked')}</span>
+                                             <span className="text-[10px] text-zinc-500">@{githubUser.login} • Private Gist: {gistId ? `${gistId.substring(0,8)}...` : t('Pa lidhur', 'Not linked')}</span>
                                           </div>
                                        </>
                                     ) : (
                                        <div className="flex items-center gap-2">
                                           <Github className="w-4 h-4 text-zinc-500" />
-                                          <span className="text-xs text-zinc-600 dark:text-zinc-400">{t('Lidhur në GitHub', 'Connected to GitHub')} • Gist ID: {gistId ? `${gistId.substring(0,8)}...` : t('Pa lidhur', 'Not linked')}</span>
+                                          <span className="text-xs text-zinc-600 dark:text-zinc-400">{t('Lidhur në GitHub Gist Privat', 'Connected to Private GitHub Gist')} • ID: {gistId ? `${gistId.substring(0,8)}...` : t('Pa lidhur', 'Not linked')}</span>
                                        </div>
                                     )}
                                  </div>
@@ -18881,10 +19190,11 @@ const exportChatResponseToPdf = async () => {
                                           setTempGistToken('');
                                           setGistId('');
                                           setGithubUser(null);
+                                          setGistViewerContent(null);
                                           localStorage.removeItem('grid_notepad_gist_token');
                                           localStorage.removeItem('grid_notepad_gist_id');
                                           localStorage.removeItem('grid_notepad_github_user');
-                                          showToast(t("U shkëputët nga GitHub!", "Disconnected from GitHub!"));
+                                          showToast(t("U shkëputët nga GitHub Gist!", "Disconnected from GitHub Gist!"));
                                        });
                                     }}
                                     className="px-2.5 py-1 bg-red-600/10 hover:bg-red-600/20 text-red-500 rounded-lg text-[10px] font-bold border border-red-500/20 active:scale-95 transition-all"
@@ -18910,37 +19220,85 @@ const exportChatResponseToPdf = async () => {
                         ) : (
                            <div className="space-y-4 w-full text-left">
                               <div className="space-y-3 p-3.5 rounded-xl border bg-zinc-100/30 dark:bg-zinc-950/30 border-zinc-200 dark:border-zinc-800">
+                                 <div className="flex border-b border-zinc-500/20 pb-1.5">
+                                    <button
+                                       type="button"
+                                       onClick={() => setGistAuthMode('signup')}
+                                       className={`flex-1 pb-1.5 text-center text-xs font-bold uppercase tracking-wider transition-all border-b-2 ${
+                                          gistAuthMode === 'signup'
+                                             ? "text-blue-500 border-blue-500"
+                                             : "text-zinc-500 border-transparent hover:text-zinc-300"
+                                       }`}
+                                    >
+                                       {t('Krijo Llogari (Sign Up)', 'Sign Up (New Account)')}
+                                    </button>
+                                    <button
+                                       type="button"
+                                       onClick={() => setGistAuthMode('login')}
+                                       className={`flex-1 pb-1.5 text-center text-xs font-bold uppercase tracking-wider transition-all border-b-2 ${
+                                          gistAuthMode === 'login'
+                                             ? "text-blue-500 border-blue-500"
+                                             : "text-zinc-500 border-transparent hover:text-zinc-300"
+                                       }`}
+                                    >
+                                       {t('Kyçu (Login)', 'Login')}
+                                    </button>
+                                 </div>
+                                 <button
+                                    type="button"
+                                    onClick={() => startGithubGistOAuth(gistAuthMode)}
+                                    className="w-full py-2.5 px-3 rounded-xl bg-zinc-900 hover:bg-zinc-800 dark:bg-white dark:hover:bg-zinc-100 text-white dark:text-zinc-900 text-xs font-extrabold flex items-center justify-center gap-2 transition-all shadow-sm"
+                                 >
+                                    <Github className="w-4 h-4 shrink-0" />
+                                    {gistAuthMode === 'signup'
+                                       ? t('Krijo Llogari GitHub & Autorizo Cloud Gist (Vetëm gist)', 'Sign Up on GitHub & Authorize Cloud Gist (gist only)')
+                                       : t('Kyçu me GitHub Cloud Gist (Vetëm gist)', 'Login with GitHub Cloud Gist (gist only)')}
+                                 </button>
                                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                                     <a
                                        href="https://github.com/signup"
                                        target="_blank"
                                        rel="noopener noreferrer"
-                                       onClick={() => { externalNavUntilRef.current = Date.now() + 180000; }}
+                                       onClick={(e) => {
+                                          if (!cloudTermsAcceptedRef.current) {
+                                             e.preventDefault();
+                                             requireCloudTermsConsent('gist', () => startGithubGistOAuth('signup'));
+                                             return;
+                                          }
+                                          externalNavUntilRef.current = Date.now() + 180000;
+                                       }}
                                        className={`flex items-center justify-center gap-1.5 py-2 px-3 rounded-lg border text-[11px] font-bold transition-colors ${isDark ? "bg-zinc-900 border-zinc-700 text-emerald-400 hover:bg-zinc-800" : "bg-white border-zinc-300 text-emerald-700 hover:bg-zinc-50"}`}
                                     >
                                        <Github className="w-3.5 h-3.5 shrink-0" />
-                                       {t('Regjistrohu në GitHub (Sign Up)', 'GitHub Sign Up')}
+                                       {t('1. GitHub Sign Up', '1. GitHub Sign Up')}
                                        <ExternalLink className="w-3 h-3 shrink-0 opacity-70" />
                                     </a>
                                     <a
-                                       href="https://github.com/settings/tokens/new?scopes=gist&description=NoteBook3+Backup"
+                                       href="https://github.com/settings/tokens/new?scopes=gist&description=NoteBook3+Private+Gist+Cloud"
                                        target="_blank"
                                        rel="noopener noreferrer"
-                                       onClick={() => { externalNavUntilRef.current = Date.now() + 180000; }}
+                                       onClick={(e) => {
+                                          if (!cloudTermsAcceptedRef.current) {
+                                             e.preventDefault();
+                                             requireCloudTermsConsent('gist', () => startGithubGistOAuth('login'));
+                                             return;
+                                          }
+                                          externalNavUntilRef.current = Date.now() + 180000;
+                                       }}
                                        className={`flex items-center justify-center gap-1.5 py-2 px-3 rounded-lg border text-[11px] font-bold transition-colors ${isDark ? "bg-zinc-900 border-zinc-700 text-blue-400 hover:bg-zinc-800" : "bg-white border-zinc-300 text-blue-700 hover:bg-zinc-50"}`}
                                     >
                                        <Key className="w-3.5 h-3.5 shrink-0" />
-                                       {t('Krijo Token (PAT me gist)', 'Create Token (PAT gist)')}
+                                       {t('2. Krijo Token (vetëm gist)', '2. Create Token (gist only)')}
                                        <ExternalLink className="w-3 h-3 shrink-0 opacity-70" />
                                     </a>
                                  </div>
                                  <div>
                                     <label className={`block text-xs font-bold uppercase tracking-wide mb-1 ${isDark ? "text-zinc-400" : "text-zinc-500"}`}>
-                                       GitHub Personal Token (PAT)
+                                       GitHub Gist Token (scope: gist)
                                     </label>
                                     <input 
                                        type="password" 
-                                       placeholder={t("Vendosni Token-in e GitHub (shërben si fjalëkalim)", "Enter GitHub Token (acts as password)")} 
+                                       placeholder={t("Ngjisni Token-in tuaj (ghp_...) me lejen gist", "Paste your gist-only Token (ghp_...)")} 
                                        value={tempGistToken}
                                        onChange={(e) => { setTempGistToken(e.target.value); }}
                                        onKeyDown={(e) => {
@@ -18951,7 +19309,7 @@ const exportChatResponseToPdf = async () => {
                                        className={`w-full px-3 py-1.5 text-xs sm:text-sm font-semibold rounded-xl border focus:outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500 transition-all ${isDark ? "bg-zinc-900/90 border-zinc-700 text-white" : "bg-white border-zinc-300 text-zinc-900 shadow-sm"}`}
                                     />
                                     <p className="text-[10px] text-zinc-400 mt-1 leading-snug">
-                                       {t('Hapi 1: Regjistrohuni në GitHub (Sign Up) nëse nuk keni llogari. Hapi 2: Krijoni një Token me lejen', 'Step 1: Sign up on GitHub if needed. Step 2: Create a Token with scope')} <code className="bg-zinc-800 text-zinc-300 px-1 rounded font-mono">gist</code> {t('dhe ngjiteni këtu.', 'and paste it here.')}
+                                       {t('Vetëm për Gist privat (public: false) të përdoruesit tuaj — pa qasje në kod apo repository të tjera.', 'Used strictly for your own private Gist (public: false) — no access to other repositories.')}
                                     </p>
                                     <button
                                        type="button"
@@ -18980,7 +19338,9 @@ const exportChatResponseToPdf = async () => {
                                     className="w-full py-2 bg-blue-600 hover:bg-blue-500 disabled:opacity-60 text-white text-xs font-bold rounded-lg transition-colors active:scale-95 shadow-md shadow-blue-500/10 mt-2 flex items-center justify-center gap-1.5"
                                  >
                                     {isGistConnecting ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Github className="w-3.5 h-3.5" />}
-                                    {t('Lidhu & Aktivizo Gist (Sign Up / Login)', 'Connect & Activate Gist (Sign Up / Login)')}
+                                    {gistAuthMode === 'signup'
+                                       ? t('Sign Up & Aktivizo Gist Privat', 'Sign Up & Activate Private Gist')
+                                       : t('Login & Aktivizo Gist Privat', 'Login & Activate Private Gist')}
                                  </button>
                               </div>
                            </div>
@@ -20578,10 +20938,10 @@ const exportChatResponseToPdf = async () => {
                      </div>
                      <div className="flex-1 min-w-0">
                         <div className="text-sm font-extrabold flex items-center gap-1.5">
-                           GitHub Gist
+                           GitHub Gist (Private)
                         </div>
                         <p className={`text-[11px] mt-0.5 leading-relaxed ${isDark ? "text-zinc-500" : "text-zinc-400"}`}>
-                           {t('Ruani shënimet tuaja në GitHub Gists privatë ose publikë duke përdorur Token.', 'Save your notes to private or public GitHub Gists using your Token.')}
+                           {t('Ruani shënimet tuaja në Gist privat (scope: gist, llogari e veçantë nga Firebase).', 'Save your notes to a private GitHub Gist (gist scope only, separate from Firebase).')}
                         </p>
                      </div>
                   </button>
@@ -20852,6 +21212,65 @@ const exportChatResponseToPdf = async () => {
                   {/* TAB 2: Android APK (Native) */}
                   {downloadActiveTab === 'apk' && (
                      <div className="flex flex-col gap-4 animate-in fade-in slide-in-from-bottom-2 duration-200">
+                        {/* Live In-App Update & Direct APK Install Banner */}
+                        <div className={`p-4 rounded-xl border flex flex-col gap-2.5 ${
+                           updateCheckState.hasUpdate
+                              ? (isDark ? "bg-emerald-950/25 border-emerald-500/40" : "bg-emerald-50 border-emerald-200")
+                              : (isDark ? "bg-zinc-950/60 border-zinc-800" : "bg-amber-500/5 border-amber-500/15")
+                        }`}>
+                           <div className="flex items-center justify-between flex-wrap gap-2">
+                              <div className="flex items-center gap-2 font-extrabold text-xs text-emerald-500">
+                                 <RefreshCw className={`w-4 h-4 ${updateCheckState.checking ? 'animate-spin' : ''}`} />
+                                 <span>
+                                    {updateCheckState.hasUpdate
+                                       ? t(`Përditësim i ri gati: v${updateCheckState.latestVersion}`, `New update available: v${updateCheckState.latestVersion}`)
+                                       : t(`Versioni aktual: v${APP_VERSION}`, `Current version: v${APP_VERSION}`)}
+                                 </span>
+                              </div>
+                              <button
+                                 type="button"
+                                 disabled={updateCheckState.checking}
+                                 onClick={() => checkForAppUpdates(false)}
+                                 className="px-3 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 disabled:opacity-60 text-white text-[11px] font-bold flex items-center gap-1.5"
+                              >
+                                 {updateCheckState.checking && <Loader2 className="w-3 h-3 animate-spin" />}
+                                 {t('Kontrollo Përditësimet', 'Check for Updates')}
+                              </button>
+                           </div>
+                           <div className="flex flex-col sm:flex-row gap-2 items-stretch sm:items-center">
+                              <input
+                                 type="text"
+                                 value={githubRepoSlug}
+                                 onChange={(e) => {
+                                    const val = e.target.value;
+                                    setGithubRepoSlug(val);
+                                    try { localStorage.setItem('grid_notepad_github_repo', val.trim()); } catch {}
+                                 }}
+                                 placeholder={t('GitHub Repo (p.sh. username/NoteBook3)', 'GitHub Repo (e.g. username/NoteBook3)')}
+                                 className={`flex-1 px-2.5 py-1.5 rounded-lg border text-[11px] font-mono outline-none focus:border-amber-500 ${
+                                    isDark ? 'bg-zinc-900 border-zinc-700 text-zinc-100' : 'bg-white border-zinc-300 text-zinc-900'
+                                 }`}
+                              />
+                              {(updateCheckState.apkDownloadUrl || (githubRepoSlug.includes('/') && `https://github.com/${githubRepoSlug.trim()}/releases/download/latest-apk/NoteBook3-release-installable.apk`)) && (
+                                 <a
+                                    href={updateCheckState.apkDownloadUrl || `https://github.com/${githubRepoSlug.trim()}/releases/download/latest-apk/NoteBook3-release-installable.apk`}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    onClick={() => { externalNavUntilRef.current = Date.now() + 180000; }}
+                                    className="px-3 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-400 text-black text-[11px] font-extrabold flex items-center justify-center gap-1.5 shrink-0"
+                                 >
+                                    <Download className="w-3.5 h-3.5" />
+                                    {t('Shkarko APK Update', 'Download APK Update')}
+                                 </a>
+                              )}
+                           </div>
+                           <p className={`text-[11px] leading-snug ${isDark ? "text-zinc-400" : "text-zinc-600"}`}>
+                              {t(
+                                 'Përditësim pa çinstaluar: Shkarkoni gjithmonë të njëjtin skedar NoteBook3-release-installable.apk (me certifikatë fikse). Nëse versioni aktual në telefon ka një çelës të vjetër ose nga Play Store, bëni 1x Backup JSON para instalimit të këtij versioni; më pas çdo update zëvendësohet direkt pa humbur shënimet.',
+                                 'Update without uninstalling: Always install NoteBook3-release-installable.apk (permanently signed with the same keystore). If your currently installed APK used an older mismatched key or Play Store signature, export a 1x JSON backup before updating once; every future update replaces cleanly in place.'
+                              )}
+                           </p>
+                        </div>
                         <div className={`p-4 rounded-xl border flex flex-col gap-2 ${isDark ? "bg-zinc-950/40 border-zinc-800" : "bg-amber-500/5 border-amber-500/10"}`}>
                            <div className="flex items-center gap-2 text-amber-500 font-extrabold text-xs">
                               <Download className="w-4 h-4 text-current" />
@@ -21153,7 +21572,7 @@ const exportChatResponseToPdf = async () => {
                      <div className="min-w-0">
                         <h3 className="text-sm sm:text-base font-extrabold truncate flex items-center gap-2">
                            {t('Rreth NoteBook3 & Privatësia', 'About NoteBook3 & Privacy')}
-                           <span className="px-2 py-0.5 rounded-full text-[10px] font-mono font-black bg-emerald-500/15 text-emerald-500 border border-emerald-500/30">v1.6.1</span>
+                           <span className="px-2 py-0.5 rounded-full text-[10px] font-mono font-black bg-emerald-500/15 text-emerald-500 border border-emerald-500/30">v{APP_VERSION}</span>
                         </h3>
                         <p className={`text-[11px] truncate ${isDark ? 'text-zinc-400' : 'text-zinc-500'}`}>
                            com.notebook3.app · {t('Gati për Google Play & GitHub APK', 'Google Play & GitHub APK Ready')}
@@ -21239,7 +21658,7 @@ const exportChatResponseToPdf = async () => {
                         <div className="grid grid-cols-2 gap-2.5">
                            <div className={`p-3 rounded-xl border ${isDark ? 'bg-zinc-950/60 border-zinc-800' : 'bg-white border-zinc-200'}`}>
                               <div className="text-[10px] font-bold uppercase text-zinc-500">{t('Versioni', 'Version')}</div>
-                              <div className="text-sm font-black mt-0.5">1.6.1</div>
+                              <div className="text-sm font-black mt-0.5">{APP_VERSION}</div>
                            </div>
                            <div className={`p-3 rounded-xl border ${isDark ? 'bg-zinc-950/60 border-zinc-800' : 'bg-white border-zinc-200'}`}>
                               <div className="text-[10px] font-bold uppercase text-zinc-500">{t('ID e Paketës', 'Package ID')}</div>
@@ -21275,9 +21694,9 @@ const exportChatResponseToPdf = async () => {
                            type="button"
                            onClick={() => {
                               const policyText = t(
-                                 'NoteBook3 (com.notebook3.app) v1.6.1 — Publikues: Genti83 (në bashkëpunim me Gemini Studio). Politikë Privatësie: Offline-First, zero reklama/gjurmues, zero READ_CALENDAR ose MANAGE_EXTERNAL_STORAGE. Sinkronizimi Firebase/GitHub Gist dhe funksionet AI përdoren vetëm me kërkesë të përdoruesit, me të drejtë të plotë për fshirje të dhënash (Settings -> App Reset).',
-                                 'NoteBook3 (com.notebook3.app) v1.6.1 — Publisher: Genti83 (in collaboration with Gemini Studio). Privacy Policy: Offline-First, zero ads/trackers, no READ_CALENDAR or MANAGE_EXTERNAL_STORAGE. Optional cloud sync and AI features require explicit user action, with full user data deletion via Settings -> App Reset.',
-                                 'NoteBook3 (com.notebook3.app) v1.6.1 — Εκδότης: Genti83 (σε συνεργασία με Gemini Studio). Πολιτική Απορρήτου: Offline-First, μηδέν διαφημίσεις/ιχνηλάτες, χωρίς READ_CALENDAR ή MANAGE_EXTERNAL_STORAGE. Ο συγχρονισμός Firebase/GitHub Gist και οι λειτουργίες AI ενεργοποιούνται μόνο από τον χρήστη, με πλήρη διαγραφή δεδομένων (Ρυθμίσεις -> Επαναφορά).'
+                                 `NoteBook3 (com.notebook3.app) v${APP_VERSION} — Publikues: Genti83 (në bashkëpunim me Gemini Studio). Politikë Privatësie: Offline-First, zero reklama/gjurmues, zero READ_CALENDAR ose MANAGE_EXTERNAL_STORAGE. Sinkronizimi Firebase Cloud dhe GitHub Gist privat (vetëm scope gist) kërkojnë pëlqim paraprak me përdorues të veçantë, me të drejtë të plotë për fshirje të dhënash (Settings -> App Reset).`,
+                                 `NoteBook3 (com.notebook3.app) v${APP_VERSION} — Publisher: Genti83 (in collaboration with Gemini Studio). Privacy Policy: Offline-First, zero ads/trackers, no READ_CALENDAR or MANAGE_EXTERNAL_STORAGE. Optional Firebase Cloud and private GitHub Gist (gist-only scope) require explicit prior consent with separate user accounts, plus full data deletion via Settings -> App Reset.`,
+                                 `NoteBook3 (com.notebook3.app) v${APP_VERSION} — Εκδότης: Genti83 (σε συνεργασία με Gemini Studio). Πολιτική Απορρήτου: Offline-First, μηδέν διαφημίσεις/ιχνηλάτες, χωρίς READ_CALENDAR ή MANAGE_EXTERNAL_STORAGE. Το Firebase Cloud και το ιδιωτικό GitHub Gist (μόνο scope gist) απαιτούν ρητή συγκατάθεση με ξεχωριστούς λογαριασμούς, με πλήρη διαγραφή δεδομένων (Ρυθμίσεις -> Επαναφορά).`
                               );
                               navigator.clipboard.writeText(policyText);
                               showToast(t('✓ Politika e Privatësisë u kopjua!', '✓ Privacy Policy copied!'));
@@ -21287,20 +21706,30 @@ const exportChatResponseToPdf = async () => {
                            <Copy className="w-3.5 h-3.5" /> {t('Kopjo Përmbledhjen e Privatësisë', 'Copy Privacy Policy Summary')}
                         </button>
                         <div className={`p-3 rounded-xl border space-y-2 ${isDark ? 'bg-zinc-950/60 border-zinc-800' : 'bg-white border-zinc-200'}`}>
-                           <div className="text-[11px] font-extrabold text-blue-500">{t('URL Publike e Politikës së Privatësisë (Play Console)', 'Public Privacy Policy URL (Play Console)')}</div>
-                           <div className={`text-[11px] font-mono break-all px-2.5 py-1.5 rounded-lg border ${isDark ? 'bg-zinc-900 border-zinc-800 text-zinc-300' : 'bg-zinc-50 border-zinc-200 text-zinc-700'}`}>
-                              https://ais-pre-dva77knoqcna5xt4l6qx7i-4359193177.europe-west1.run.app/privacy.html
-                           </div>
-                           <button
-                              type="button"
-                              onClick={() => {
-                                 navigator.clipboard.writeText('https://ais-pre-dva77knoqcna5xt4l6qx7i-4359193177.europe-west1.run.app/privacy.html');
-                                 showToast(t('✓ Linku i Privatësisë u kopjua!', '✓ Privacy Policy URL copied!'));
-                              }}
-                              className="w-full h-8 rounded-lg bg-blue-600 hover:bg-blue-500 text-white font-bold text-[11px] flex items-center justify-center gap-1.5"
-                           >
-                              <Copy className="w-3.5 h-3.5" /> {t('Kopjo URL-në Publike (/privacy.html)', 'Copy Public Privacy URL (/privacy.html)')}
-                           </button>
+                           <div className="text-[11px] font-extrabold text-blue-500">{t('URL Publike e Politikës së Privatësisë (Play Console & GitHub Pages)', 'Public Privacy Policy URL (Play Console & GitHub Pages)')}</div>
+                           {(() => {
+                              const parts = githubRepoSlug.trim().split('/').filter(Boolean);
+                              const ghPagesUrl = parts.length === 2
+                                 ? `https://${parts[0]}.github.io/${parts[1]}/privacy.html`
+                                 : 'https://ais-pre-dva77knoqcna5xt4l6qx7i-4359193177.europe-west1.run.app/privacy.html';
+                              return (
+                                 <>
+                                    <div className={`text-[11px] font-mono break-all px-2.5 py-1.5 rounded-lg border ${isDark ? 'bg-zinc-900 border-zinc-800 text-zinc-300' : 'bg-zinc-50 border-zinc-200 text-zinc-700'}`}>
+                                       {ghPagesUrl}
+                                    </div>
+                                    <button
+                                       type="button"
+                                       onClick={() => {
+                                          navigator.clipboard.writeText(ghPagesUrl);
+                                          showToast(t('✓ Linku i Privatësisë u kopjua!', '✓ Privacy Policy URL copied!'));
+                                       }}
+                                       className="w-full h-8 rounded-lg bg-blue-600 hover:bg-blue-500 text-white font-bold text-[11px] flex items-center justify-center gap-1.5"
+                                    >
+                                       <Copy className="w-3.5 h-3.5" /> {t('Kopjo URL-në Publike të Privatësisë', 'Copy Public Privacy URL')}
+                                    </button>
+                                 </>
+                              );
+                           })()}
                         </div>
                      </div>
                   )}
@@ -21412,6 +21841,103 @@ const exportChatResponseToPdf = async () => {
             </div>
          </div>
       )}
+      {/* CLOUD & GIST TERMS + PRIVACY CONSENT GATE MODAL */}
+      {cloudConsentModal.isOpen && (
+         <div className="fixed inset-0 z-[590] flex items-center justify-center p-3 sm:p-4 bg-black/75 backdrop-blur-sm animate-in fade-in" onClick={() => setCloudConsentModal(prev => ({ ...prev, isOpen: false, onAccept: null }))}>
+            <div
+               onClick={(e) => e.stopPropagation()}
+               className={`w-full max-w-md max-w-[calc(100vw-24px)] rounded-2xl border p-5 shadow-2xl space-y-4 ${
+                  isDark ? "bg-zinc-900 border-zinc-700 text-white" : "bg-white border-zinc-200 text-zinc-900"
+               }`}
+            >
+               <div className="flex items-start justify-between gap-3">
+                  <div className="flex items-center gap-2.5">
+                     <div className={`p-2 rounded-xl ${cloudConsentModal.provider === 'gist' ? 'bg-blue-500/15 text-blue-500' : 'bg-emerald-500/15 text-emerald-500'}`}>
+                        <ShieldCheck className="w-5 h-5" />
+                     </div>
+                     <div>
+                        <h3 className="text-sm sm:text-base font-extrabold">
+                           {cloudConsentModal.provider === 'gist'
+                              ? t('Kushtet & Privatësia — GitHub Gist Cloud', 'Terms & Privacy — GitHub Gist Cloud')
+                              : t('Kushtet & Privatësia — Firebase Cloud', 'Terms & Privacy — Firebase Cloud')}
+                        </h3>
+                        <p className="text-[11px] text-zinc-500">
+                           {t('Kërkohet miratim para lidhjes me shërbimin online', 'Consent required before connecting to online service')}
+                        </p>
+                     </div>
+                  </div>
+                  <button
+                     type="button"
+                     onClick={() => setCloudConsentModal(prev => ({ ...prev, isOpen: false, onAccept: null }))}
+                     className="p-1.5 rounded-lg bg-red-500/15 text-red-500 hover:bg-red-600 hover:text-white transition-colors"
+                  >
+                     <X className="w-4 h-4" />
+                  </button>
+               </div>
+
+               <ul className={`list-disc pl-4 space-y-1.5 text-xs leading-relaxed ${isDark ? "text-zinc-300" : "text-zinc-600"}`}>
+                  <li>
+                     {cloudConsentModal.provider === 'gist'
+                        ? t('Përdor vetëm aksesin gist (pa shfletuar repository ose projekte të tjera GitHub) dhe i ruan shënimet në Gist privat (public: false).', 'Requests strictly gist scope only (no access to repositories/projects) and saves backups in a private Gist (public: false).')
+                        : t('Llogaria Firebase Cloud është e veçantë nga GitHub Gist dhe sinkronizon listat, etiketat, Pad dhe shënimet sekrete në Firebase-in tuaj.', 'Your Firebase Cloud account is separate from GitHub Gist and syncs lists, labels, Pad, and Secrets privately.')}
+                  </li>
+                  <li>
+                     {t('Zero reklama, zero gjurmues dhe zero qasje në kalendarin e pajisjes ose ruajtjen e jashtme globale.', 'Zero ads, zero trackers, and no access to OS calendar or global external storage.')}
+                  </li>
+                  <li>
+                     {t('Mund të shkëputeni ose fshini të gjitha të dhënat tuaja në çdo kohë nga Settings -> App Reset.', 'You can disconnect or permanently erase all your data anytime from Settings -> App Reset.')}
+                  </li>
+               </ul>
+
+               <button
+                  type="button"
+                  onClick={() => setAboutModal({ isOpen: true, tab: 'privacy' })}
+                  className="text-xs font-bold text-blue-500 hover:underline flex items-center gap-1"
+               >
+                  <Shield className="w-3.5 h-3.5" />
+                  {t('Lexo Politikën e Plotë të Privatësisë', 'Read Full Privacy Policy')}
+               </button>
+
+               <label className={`flex items-start gap-2.5 p-3 rounded-xl border cursor-pointer text-xs ${isDark ? "bg-zinc-950/60 border-zinc-800 text-zinc-200" : "bg-zinc-50 border-zinc-200 text-zinc-800"}`}>
+                  <input
+                     type="checkbox"
+                     checked={cloudConsentModal.acceptedCheckbox}
+                     onChange={(e) => setCloudConsentModal(prev => ({ ...prev, acceptedCheckbox: e.target.checked }))}
+                     className="mt-0.5 accent-emerald-600 w-4 h-4 shrink-0"
+                  />
+                  <span>
+                     {t('Pranoj Kushtet dhe Politikën e Privatësisë për sinkronizimin në Cloud / Gist.', 'I agree to the Terms and Privacy Policy for Cloud / Gist sync.')}
+                  </span>
+               </label>
+
+               <div className="flex justify-end gap-2 pt-2 border-t border-zinc-500/15">
+                  <button
+                     type="button"
+                     onClick={() => setCloudConsentModal(prev => ({ ...prev, isOpen: false, onAccept: null }))}
+                     className="h-9 px-4 rounded-xl text-xs font-bold border border-red-500/40 bg-red-500/15 hover:bg-red-600 text-red-500 hover:text-white transition-colors"
+                  >
+                     {t('Anulo', 'Cancel')}
+                  </button>
+                  <button
+                     type="button"
+                     disabled={!cloudConsentModal.acceptedCheckbox}
+                     onClick={() => {
+                        if (!cloudConsentModal.acceptedCheckbox) return;
+                        cloudTermsAcceptedRef.current = true;
+                        setCloudTermsAccepted(true);
+                        try { localStorage.setItem('grid_notepad_cloud_terms_accepted_v1', 'true'); } catch {}
+                        const nextAction = cloudConsentModal.onAccept;
+                        setCloudConsentModal({ isOpen: false, provider: null, acceptedCheckbox: true, onAccept: null });
+                        if (nextAction) nextAction();
+                     }}
+                     className="h-9 px-4 rounded-xl text-xs font-extrabold text-white bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 shadow-md"
+                  >
+                     {t('Pranoj & Vazhdo', 'Accept & Continue')}
+                  </button>
+               </div>
+            </div>
+         </div>
+      )}
     </>
   );
   const pinOverlayJSX = appLocked ? (
@@ -21471,6 +21997,20 @@ const exportChatResponseToPdf = async () => {
             <div className="flex items-center gap-2 min-w-0">
                <img src="/pwa-192x192.png" alt="NoteBook3" className="w-7 h-7 rounded-lg shadow-sm border border-blue-500/30 shrink-0 object-cover" />
                <h1 className={`text-[15px] sm:text-base font-black tracking-tight uppercase leading-none whitespace-nowrap ${textColor}`}>NoteBook 3</h1>
+               {updateCheckState.hasUpdate && (
+                 <button
+                   type="button"
+                   onClick={() => {
+                     setDownloadActiveTab('apk');
+                     setShowDownloadAppModal(true);
+                   }}
+                   className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-500 hover:bg-amber-400 text-black text-[10px] font-extrabold shadow-sm shrink-0 transition-transform active:scale-95"
+                   title={t('Ka version të ri të aplikacionit!', 'New app update available!')}
+                 >
+                   <Download className="w-3 h-3 shrink-0" />
+                   <span>v{updateCheckState.latestVersion}</span>
+                 </button>
+               )}
                {user && (
                  <span className="hidden sm:inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-green-500/10 text-green-500 text-xs font-bold ring-1 ring-green-500/20">
                     <Cloud className="w-3 h-3" /> {user.email ? user.email.split('@')[0] : 'Online'}
@@ -21886,7 +22426,7 @@ const exportChatResponseToPdf = async () => {
                            <span className="flex items-center gap-3">
                               <ShieldCheck className="w-4 h-4 shrink-0" /> {t('Rreth App, Privatësia & Lejet', 'About App, Privacy & Permissions')}
                            </span>
-                           <span className="text-[10px] font-mono opacity-80">v1.6.1</span>
+                           <span className="text-[10px] font-mono opacity-80">v{APP_VERSION}</span>
                        </button>
                        <button
                           onClick={() => {

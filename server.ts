@@ -839,6 +839,183 @@ Kthe VETËM JSON të vlefshëm pa koodblock markdown! (Mos vendos veprime tek "a
     }
   });
 
+  // GitHub Gist OAuth endpoints (strictly scoped to 'gist' only - no repo/org browsing)
+  const getOAuthAppBaseUrl = (req: express.Request): string => {
+    const envUrl = (process.env.APP_URL || '').trim().replace(/\/+$/, '');
+    if (envUrl && envUrl !== 'MY_APP_URL' && /^https?:\/\//i.test(envUrl)) {
+      return envUrl;
+    }
+    const proto = (req.headers['x-forwarded-proto'] as string || req.protocol || 'https').split(',')[0].trim();
+    const host = (req.headers['x-forwarded-host'] as string || req.get('host') || '').split(',')[0].trim();
+    return host ? `${proto}://${host}` : '';
+  };
+
+  app.get('/api/auth/github/config', (req, res) => {
+    const clientId = (process.env.GITHUB_CLIENT_ID || '').trim();
+    const clientSecret = (process.env.GITHUB_CLIENT_SECRET || '').trim();
+    const appBase = getOAuthAppBaseUrl(req);
+    return res.json({
+      oauthConfigured: Boolean(clientId && clientSecret),
+      scope: 'gist',
+      callbackUrl: appBase ? `${appBase}/api/auth/github/callback` : '/api/auth/github/callback',
+    });
+  });
+
+  app.get('/api/auth/github/url', (req, res) => {
+    const clientId = (process.env.GITHUB_CLIENT_ID || '').trim();
+    const clientSecret = (process.env.GITHUB_CLIENT_SECRET || '').trim();
+    if (!clientId || !clientSecret) {
+      return res.status(503).json({
+        success: false,
+        oauthConfigured: false,
+        error: 'GitHub OAuth Client ID/Secret not configured on server. Use direct Gist-only Token connection.',
+      });
+    }
+    const appBase = getOAuthAppBaseUrl(req);
+    if (!appBase) {
+      return res.status(500).json({ success: false, error: 'APP_URL is not configured.' });
+    }
+    const mode = req.query.mode === 'signup' ? 'signup' : 'login';
+    const nonce = crypto.randomBytes(12).toString('hex');
+    const params = new URLSearchParams({
+      client_id: clientId,
+      redirect_uri: `${appBase}/api/auth/github/callback`,
+      scope: 'gist',
+      allow_signup: 'true',
+      state: `nb3gist:${mode}:${nonce}`,
+    });
+    return res.json({
+      success: true,
+      url: `https://github.com/login/oauth/authorize?${params.toString()}`,
+    });
+  });
+
+  const handleGithubOAuthCallback = async (req: express.Request, res: express.Response) => {
+    const code = String(req.query.code || '').trim();
+    const oauthErr = String(req.query.error || '').trim();
+    const oauthErrDesc = String(req.query.error_description || '').trim();
+    const renderCallbackHtml = (payload: Record<string, any>, fallbackText: string) => {
+      const safeJson = JSON.stringify(payload).replace(/</g, '\\u003c');
+      return `<!DOCTYPE html>
+<html>
+  <head><meta charset="utf-8"><title>NoteBook3 GitHub Gist Auth</title></head>
+  <body style="font-family:sans-serif;background:#09090b;color:#f4f4f5;display:flex;align-items:center;justify-content:center;min-height:100vh;margin:0;padding:20px;text-align:center;">
+    <div>
+      <p>${fallbackText}</p>
+      <script>
+        try {
+          if (window.opener) {
+            window.opener.postMessage(${safeJson}, '*');
+            window.close();
+          } else {
+            window.location.href = '/';
+          }
+        } catch (e) {
+          window.location.href = '/';
+        }
+      </script>
+    </div>
+  </body>
+</html>`;
+    };
+
+    if (oauthErr || !code) {
+      return res.send(
+        renderCallbackHtml(
+          { type: 'GITHUB_GIST_OAUTH_ERROR', error: oauthErrDesc || oauthErr || 'GitHub authorization was cancelled.' },
+          'Authorization cancelled. You may close this window.'
+        )
+      );
+    }
+
+    const clientId = (process.env.GITHUB_CLIENT_ID || '').trim();
+    const clientSecret = (process.env.GITHUB_CLIENT_SECRET || '').trim();
+    const appBase = getOAuthAppBaseUrl(req);
+    if (!clientId || !clientSecret) {
+      return res.status(500).send(
+        renderCallbackHtml(
+          { type: 'GITHUB_GIST_OAUTH_ERROR', error: 'GitHub OAuth server credentials missing.' },
+          'OAuth server configuration missing.'
+        )
+      );
+    }
+
+    try {
+      const tokenResp = await fetch('https://github.com/login/oauth/access_token', {
+        method: 'POST',
+        headers: {
+          'Accept': 'application/json',
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          client_id: clientId,
+          client_secret: clientSecret,
+          code,
+          redirect_uri: appBase ? `${appBase}/api/auth/github/callback` : undefined,
+        }),
+      });
+      const tokenData: any = await tokenResp.json();
+      if (!tokenData?.access_token) {
+        return res.send(
+          renderCallbackHtml(
+            { type: 'GITHUB_GIST_OAUTH_ERROR', error: tokenData?.error_description || tokenData?.error || 'Failed to obtain GitHub Gist access token.' },
+            'GitHub Gist authorization failed.'
+          )
+        );
+      }
+
+      const grantedScope = String(tokenData.scope || '');
+      const scopes = grantedScope.split(',').map((s: string) => s.trim()).filter(Boolean);
+      if (scopes.length > 0 && !scopes.includes('gist')) {
+        return res.send(
+          renderCallbackHtml(
+            { type: 'GITHUB_GIST_OAUTH_ERROR', error: 'Granted token is missing required gist permission.' },
+            'Required gist scope was not granted.'
+          )
+        );
+      }
+
+      const userResp = await fetch('https://api.github.com/user', {
+        headers: {
+          'Authorization': `token ${tokenData.access_token}`,
+          'Accept': 'application/vnd.github.v3+json',
+          'User-Agent': 'NoteBook3-Gist-Client',
+        },
+      });
+      let ghUser: any = null;
+      if (userResp.ok) {
+        const rawUser: any = await userResp.json();
+        ghUser = {
+          id: rawUser.id,
+          login: rawUser.login,
+          name: rawUser.name || rawUser.login,
+          avatar_url: rawUser.avatar_url,
+        };
+      }
+
+      return res.send(
+        renderCallbackHtml(
+          {
+            type: 'GITHUB_GIST_OAUTH_SUCCESS',
+            token: tokenData.access_token,
+            scope: grantedScope || 'gist',
+            user: ghUser,
+          },
+          'GitHub Gist Cloud connected! This window will close automatically.'
+        )
+      );
+    } catch (err: any) {
+      return res.send(
+        renderCallbackHtml(
+          { type: 'GITHUB_GIST_OAUTH_ERROR', error: err?.message || 'GitHub OAuth exchange error.' },
+          'Network error completing GitHub Gist sign-in.'
+        )
+      );
+    }
+  };
+
+  app.get(['/api/auth/github/callback', '/api/auth/github/callback/'], handleGithubOAuthCallback);
+
   // JSON 404 Handler for any unhandled /api/ requests
   app.all('/api/*', (req, res) => {
     res.status(404).json({ error: `API route ${req.method} ${req.originalUrl} nuk u gjet.` });
@@ -855,6 +1032,19 @@ Kthe VETËM JSON të vlefshëm pa koodblock markdown! (Mos vendos veprime tek "a
       return res.sendFile(target);
     }
     return res.status(404).send('Privacy policy not found.');
+  });
+
+  app.get('/version.json', (req, res) => {
+    const candidates = [
+      path.join(process.cwd(), 'dist', 'version.json'),
+      path.join(process.cwd(), 'public', 'version.json')
+    ];
+    const target = candidates.find((p) => fs.existsSync(p));
+    if (target) {
+      res.setHeader('Cache-Control', 'no-store');
+      return res.sendFile(target);
+    }
+    return res.json({ version: '1.6.2', packageId: 'com.notebook3.app' });
   });
 
   // Vite middleware for development
