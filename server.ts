@@ -844,6 +844,19 @@ Kthe VETËM JSON të vlefshëm pa koodblock markdown! (Mos vendos veprime tek "a
     res.status(404).json({ error: `API route ${req.method} ${req.originalUrl} nuk u gjet.` });
   });
 
+  // Public Privacy Policy & Data Deletion page for Google Play Store listing & Data Safety
+  app.get(['/privacy', '/privacy.html', '/privacy-policy', '/data-deletion'], (req, res) => {
+    const candidates = [
+      path.join(process.cwd(), 'dist', 'privacy.html'),
+      path.join(process.cwd(), 'public', 'privacy.html')
+    ];
+    const target = candidates.find((p) => fs.existsSync(p));
+    if (target) {
+      return res.sendFile(target);
+    }
+    return res.status(404).send('Privacy policy not found.');
+  });
+
   // Vite middleware for development
   if (process.env.NODE_ENV !== 'production') {
     const { createServer: createViteServer } = await import('vite');

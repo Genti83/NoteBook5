@@ -22,7 +22,7 @@ on:
         default: true
         type: boolean
       version_name:
-        description: 'Version Name opsional (psh 1.6.0)'
+        description: 'Version Name opsional (psh 1.6.1)'
         required: false
         type: string
       gemini_api_key:
@@ -91,10 +91,15 @@ jobs:
           ANDROID_KEY_PASS: ${{ secrets.ANDROID_KEY_PASS }}
         run: node .github/scripts/configure-android.mjs
 
-      - name: Generate google-services.json if missing
+      - name: Generate or Decode google-services.json
+        env:
+          ANDROID_GOOGLE_SERVICES_JSON_BASE64: ${{ secrets.ANDROID_GOOGLE_SERVICES_JSON_BASE64 }}
         run: |
           mkdir -p android/app
-          if [ ! -f "android/app/google-services.json" ]; then
+          if [ -n "$ANDROID_GOOGLE_SERVICES_JSON_BASE64" ]; then
+            echo "$ANDROID_GOOGLE_SERVICES_JSON_BASE64" | base64 --decode > android/app/google-services.json
+            echo "Decoded custom google-services.json from ANDROID_GOOGLE_SERVICES_JSON_BASE64 secret!"
+          elif [ ! -f "android/app/google-services.json" ]; then
             cat <<'EOF' > android/app/google-services.json
           {
             "project_info": {
@@ -151,6 +156,12 @@ jobs:
           path: ~/.android/debug.keystore
           key: notebook3-android-debug-keystore-v1
 
+      - name: Cache Persistent Play Store Upload Keystore (for signed .aab bundles)
+        uses: actions/cache@v4
+        with:
+          path: ~/.android/notebook3-upload.jks
+          key: notebook3-playstore-upload-keystore-v1
+
       - name: Ensure Persistent Debug Keystore Exists
         run: |
           if [ ! -f "$HOME/.android/debug.keystore" ]; then
@@ -159,6 +170,20 @@ jobs:
             echo "Generated persistent debug.keystore for NoteBook3 updates."
           else
             echo "Restored cached persistent debug.keystore so APK updates preserve existing notes."
+          fi
+
+      - name: Ensure Persistent Play Store Upload Keystore Exists
+        run: |
+          if [ ! -f "android/app/release-keystore.jks" ]; then
+            mkdir -p "$HOME/.android"
+            if [ ! -f "$HOME/.android/notebook3-upload.jks" ]; then
+              keytool -genkey -v -keystore "$HOME/.android/notebook3-upload.jks" -alias notebook3-upload -keyalg RSA -keysize 2048 -validity 10000 -storepass notebook3upload2026 -keypass notebook3upload2026 -dname "CN=NoteBook3 Publisher,OU=Genti83,O=NoteBook3,C=AL"
+              echo "Generated persistent Play Store Upload Keystore (~/.android/notebook3-upload.jks)."
+            else
+              echo "Restored cached Play Store Upload Keystore (~/.android/notebook3-upload.jks)."
+            fi
+          else
+            echo "Using official ANDROID_KEYSTORE_BASE64 release keystore from GitHub Secrets."
           fi
 
       - name: Build Android App (APK / Play Store AAB)
@@ -237,6 +262,65 @@ jobs:
             "$APKSIGNER" verify --print-certs "$SIGNED_OUT"
           fi
 
+      - name: Sign & Verify Play Store Release AAB Bundle (.aab)
+        env:
+          ANDROID_KEYSTORE_PASS: ${{ secrets.ANDROID_KEYSTORE_PASS }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASS: ${{ secrets.ANDROID_KEY_PASS }}
+        run: |
+          AAB_PATH="android/app/build/outputs/bundle/release/app-release.aab"
+          SIGNED_AAB_OUT="android/app/build/outputs/bundle/release/NoteBook3-playstore-signed.aab"
+          if [ ! -f "$AAB_PATH" ]; then
+            echo "No release .aab generated for this build_type/build_bundle selection."
+            exit 0
+          fi
+
+          if [ -f "android/app/release-keystore.jks" ] && [ -n "$ANDROID_KEYSTORE_PASS" ] && [ -n "$ANDROID_KEY_ALIAS" ]; then
+            echo "Verifying AAB signed by Gradle release-keystore.jks..."
+            if ! jarsigner -verify "$AAB_PATH" >/dev/null 2>&1; then
+              KEY_PASS="${ANDROID_KEY_PASS:-$ANDROID_KEYSTORE_PASS}"
+              jarsigner -verbose -sigalg SHA256withRSA -digestalg SHA-256 \
+                -keystore "android/app/release-keystore.jks" \
+                -storepass "$ANDROID_KEYSTORE_PASS" \
+                -keypass "$KEY_PASS" \
+                "$AAB_PATH" "$ANDROID_KEY_ALIAS"
+            fi
+            SIGN_MODE="GitHub Secrets Upload Keystore (release-keystore.jks)"
+          else
+            UPLOAD_KS="$HOME/.android/notebook3-upload.jks"
+            if [ ! -f "$UPLOAD_KS" ]; then
+              mkdir -p "$HOME/.android"
+              keytool -genkey -v -keystore "$UPLOAD_KS" -alias notebook3-upload -keyalg RSA -keysize 2048 -validity 10000 -storepass notebook3upload2026 -keypass notebook3upload2026 -dname "CN=NoteBook3 Publisher,OU=Genti83,O=NoteBook3,C=AL"
+            fi
+            echo "Signing release .aab with persistent Play Store Upload Keystore ($UPLOAD_KS)..."
+            jarsigner -verbose -sigalg SHA256withRSA -digestalg SHA-256 \
+              -keystore "$UPLOAD_KS" \
+              -storepass notebook3upload2026 \
+              -keypass notebook3upload2026 \
+              "$AAB_PATH" notebook3-upload
+            SIGN_MODE="Persistent Workflow Upload Keystore (notebook3-upload)"
+          fi
+
+          echo "=== Verifying AAB Signature ==="
+          jarsigner -verify -verbose -certs "$AAB_PATH"
+          cp -f "$AAB_PATH" "$SIGNED_AAB_OUT"
+
+          echo "=== Extracting Play Store Certificate Fingerprints ==="
+          CERT_INFO=$(keytool -printcert -jarfile "$AAB_PATH" || true)
+          echo "$CERT_INFO"
+          SHA1_FP=$(echo "$CERT_INFO" | grep -m1 "SHA1:" | sed 's/.*SHA1:[[:space:]]*//')
+          SHA256_FP=$(echo "$CERT_INFO" | grep -m1 "SHA256:" | sed 's/.*SHA256:[[:space:]]*//')
+
+          {
+            echo ""
+            echo "### Play Store AAB Signing & Firebase/Google Cloud Fingerprints"
+            echo "- **AAB Status:** Signed & Verified (\`jarsigner -verify\` passed)"
+            echo "- **Signing Key:** $SIGN_MODE"
+            echo "- **SHA-1 Fingerprint (Add to Firebase Android App & Cloud API Key):** \`${SHA1_FP:-N/A}\`"
+            echo "- **SHA-256 Fingerprint (Add to Firebase Android App / Digital Asset Links):** \`${SHA256_FP:-N/A}\`"
+            echo "- **Note:** If Google Play App Signing is enabled, also copy the *App signing key certificate SHA-1* shown in Play Console -> Setup -> App signing into Firebase Console."
+          } >> "$GITHUB_STEP_SUMMARY"
+
       - name: Collect and List Generated Artifacts
         run: |
           echo "=== PO GRUMBULLOJMË SKEDARËT APK DHE AAB ==="
@@ -247,13 +331,14 @@ jobs:
           fi
           echo "=== PËRMBAJTJA E DIREKTORISË ARTIFACTS ==="
           ls -lh artifacts/ || echo "Direktoria artifacts është bosh!"
-          echo "## NoteBook3 v1.6.0 Android Build Artifacts" >> "$GITHUB_STEP_SUMMARY"
+          echo "## NoteBook3 v1.6.1 Android Build Artifacts" >> "$GITHUB_STEP_SUMMARY"
           echo "" >> "$GITHUB_STEP_SUMMARY"
           echo "| Skedari / File | Përdorimi / Purpose |" >> "$GITHUB_STEP_SUMMARY"
           echo "| --- | --- |" >> "$GITHUB_STEP_SUMMARY"
           echo "| \`NoteBook3-debug.apk\` | Instalim direkt në telefon Android |" >> "$GITHUB_STEP_SUMMARY"
           echo "| \`NoteBook3-release-installable.apk\` | Release APK direkt i instalueshëm |" >> "$GITHUB_STEP_SUMMARY"
-          echo "| \`*.aab\` | Google Play Console Bundle |" >> "$GITHUB_STEP_SUMMARY"
+          echo "| \`NoteBook3-playstore-signed.aab\` | Google Play Console Release Bundle (Signed) |" >> "$GITHUB_STEP_SUMMARY"
+          echo "| \`app-release.aab\` | Google Play Console Release Bundle (Signed) |" >> "$GITHUB_STEP_SUMMARY"
           echo "" >> "$GITHUB_STEP_SUMMARY"
           ls -lh artifacts/ >> "$GITHUB_STEP_SUMMARY" || true
           echo "========================================"
@@ -288,8 +373,8 @@ jobs:
 
           if [ -n "$FILES_TO_UPLOAD" ]; then
             gh release create latest-apk \
-              --title "NoteBook3 v1.6.0 - Android APK & Play Store AAB (Latest Build)" \
-              --notes "Versioni i ri v1.6.0 i NoteBook3 (com.notebook3.app) për përditësim direkt mbi aplikacionin ekzistues (pa çinstalim dhe pa humbur dokumentet): riqendërzim i pastër i tekstit me 2 rreshta dhe zgjerim automatik i lartësisë së rreshtit për 3-4+ rreshta duke ruajtur strukturën default me 90 rreshta, rregullim i plotë i simbolit € në tastierën Android, rritje automatike e versionCode dhe nënshkrim i verifikuar APK v1/v2/v3 me keystore të qëndrueshëm. Për instalim direkt mbi app-in aktual shkarkoni 'NoteBook3-release-installable.apk' ose 'NoteBook3-debug.apk'. Për Google Play Console përdorni skedarin '.aab'." \
+              --title "NoteBook3 v1.6.1 - Signed Play Store AAB & Android APK" \
+              --notes "Versioni i ri v1.6.1 i NoteBook3 (com.notebook3.app): skedari .aab (NoteBook3-playstore-signed.aab & app-release.aab) tani nënshkruhet dhe verifikohet automatikisht me Upload Keystore (SHA256withRSA) gati për Google Play Console, me gjurmët SHA-1/SHA-256 të shfaqura te Build Summary; faqe publike Privacy Policy & Data Deletion (/privacy.html); dhe APK direkt i instalueshëm mbi versionin aktual pa fshirë dokumentet ekzistuese." \
               --prerelease \
               $FILES_TO_UPLOAD || echo "Gabim gjatë krijimit të release, po vazhdojmë..."
           else

@@ -1,0 +1,180 @@
+================================================================================
+  RAPORT KOMPLET – NoteBook3 (com.notebook3.app) – GATISHMËRIA PËR GOOGLE PLAY
+  Data e analizës: 28 Nëntor 2026
+  File i analizuar: app-release.aab (6.6 MB)
+  Version: 1.6.0.17  |  versionCode: 8572
+  Target SDK: 36  |  Min SDK: 24
+  Publisher i deklaruar: Genti83 (në bashkëpunim me Gemini Studio)
+================================================================================
+
+1. PËRMBLEDHJE E SHKURTËR (STATUSI AKTUAL)
+--------------------------------------------------------------------------------
+✅  AAB është RELEASE (nuk ka android:debuggable) – shumë mirë krahasuar me APK-në debug.
+✅  targetSdkVersion = 36 (kërkesa aktuale e Google Plotësohet).
+✅  allowBackup = false (privatësi e mirë).
+✅  Lejet janë të arsyeshme dhe të justifikuara brenda aplikacionit.
+✅  Ka tekst Privacy Policy brenda app-it (Offline-First, zero reklama, e drejta e fshirjes).
+✅  Package name i qëndrueshëm: com.notebook3.app
+
+❌  AAB NUK ËSHTË I NËNSHKRUAR (unsigned) → Play Store e refuzon.
+❌  API Key i Firebase/Google është hardcoded dhe i ekspozuar → duhet kufizuar.
+❌  Mungon Privacy Policy URL publike (e detyrueshme për Data Safety + listing).
+❌  Nuk është verifikuar nëse SHA-1 i release key është i regjistruar në Firebase / Google Cloud.
+⚠️  Nëse ngarkohet tani, do të dështojë për shkak të mungesës së nënshkrimit.
+
+Përfundim: Aplikacioni është afër, por duhen 4-5 hapa kritike para se të mund të publikohet pa problem.
+
+
+2. PROBLEMET KRITIKE QË DUHET RREGULLUAR (PARA NGARKIMIT)
+--------------------------------------------------------------------------------
+
+[1] AAB ËSHTË UNSIGNED (PROBLEM BLOKUES)
+    - jarsigner / bundletool tregon se nuk ka certifikatë nënshkrimi.
+    - Google Play kërkon që AAB të jetë i nënshkruar me Upload Key (ose me App Signing by Google Play).
+    Zgjidhja:
+      a) Krijo / përdor një keystore release (nëse nuk ekziston ende):
+         keytool -genkey -v -keystore notebook3-release.jks -keyalg RSA -keysize 2048 -validity 10000 -alias notebook3
+      b) Nënshkruaj AAB-në:
+         jarsigner -verbose -sigalg SHA256withRSA -digestalg SHA-256 \
+           -keystore notebook3-release.jks app-release.aab notebook3
+      ose përdor Android Studio / Gradle signingConfig.
+      c) Ose konfiguro GitHub Actions secrets:
+         ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASS, ANDROID_KEY_ALIAS, ANDROID_KEY_PASS
+         dhe ri-gjejero AAB-në me workflow-in ekzistues (android-apk.yml).
+
+[2] FIREBASE / GOOGLE CLOUD – API KEY I EKSPOZULAR
+    API Key i gjetur në bundle:
+      AIzaSyCADU2_rCXNhN4sDUjZAYgXbG8v_bQpRCI
+    Project ID: gen-lang-client-0285886461
+    App ID: 1:763941768009:web:a9f760da30e951bae1e898
+    Auth Domain: gen-lang-client-0285886461.firebaseapp.com
+    Storage: gen-lang-client-0285886461.firebasestorage.app
+    Firestore DB: ai-studio-bllokshnimesh-fe0a6f50-7b1e-4001-9fc6-a49aae413afa
+
+    Veprime të detyrueshme në Google Cloud Console + Firebase Console:
+    1. Shko te Google Cloud Console → APIs & Services → Credentials
+    2. Gjej këtë API Key → Edit
+    3. Application restrictions → Android apps
+       - Package name: com.notebook3.app
+       - SHA-1 certificate fingerprint: (ai i keystore-it të RELEASE / Upload Key)
+    4. API restrictions → kufizo vetëm në API-t që përdoren (Firebase Authentication, Cloud Firestore, Identity Toolkit, etj.)
+    5. Në Firebase Console → Project Settings → Your apps → shto Android app me package com.notebook3.app dhe SHA-1 e release.
+    6. Shkarko google-services.json të ri dhe sigurohu që përdoret në build (nëse nevojitet).
+
+    Shënim: Për Firebase client SDK-t, API key-t janë të destinuara të jenë në klient, por DUHEJ të jenë të kufizuara me package + SHA-1, përndryshe mund të abuzohen.
+
+[3] PRIVACY POLICY URL PUBLIKE (E DETYRUESHME)
+    - Brenda app-it ka tekst të mirë (Offline-First, zero reklama/gjurmues, e drejta e fshirjes, etj.).
+    - Play Console kërkon një URL publike për:
+        • Store listing → Privacy Policy
+        • Data safety form
+    Zgjidhja e shpejtë:
+      - Krijo një faqe të thjeshtë në GitHub Pages (repo publik) ose në një domain tëndin.
+      - Kopjo tekstin e politikës që ke tashmë në app + shto kontakt email.
+      - Shembull URL: https://genti83.github.io/notebook3-privacy ose e ngjashme.
+
+[4] DATA SAFETY FORM NË PLAY CONSOLE
+    Duhet plotësuar saktë:
+    - A mbledh të dhëna? Po (opsionale, vetëm kur përdoruesi aktivizon sync / AI).
+    - Llojet: Email (nëse Firebase Auth), User IDs, App activity / notes (vetëm nëse sync aktiv).
+    - A ndahen me palë të treta? JO (sipas deklaratës tënde).
+    - A ka encryption in transit? Po (HTTPS / Firebase).
+    - Users can request deletion? Po (Settings → App Reset).
+    - Collection is optional / required? Optional (user-initiated).
+
+[5] GOOGLE PLAY APP SIGNING
+    Rekomandohet aktivizimi i "Play App Signing".
+    - Ngarko AAB-në e nënshkruar me Upload Key.
+    - Google do të menaxhojë App Signing Key.
+    - Ruaj mirë Upload Key dhe password-in (humbja e tyre = probleme të mëdha për update-t e ardhshme).
+
+
+3. LEJET (PERMISSIONS) – ANALIZË
+--------------------------------------------------------------------------------
+Lejet e deklaruara:
+  • INTERNET + ACCESS_NETWORK_STATE     → nevojiten për Firebase / Gist / Gemini AI (opsionale)
+  • RECORD_AUDIO                        → vetëm kur preket mikrofoni për diktim / AI voice
+  • POST_NOTIFICATIONS + VIBRATE        → alarma të kalendarit personal
+  • USE_BIOMETRIC / USE_FINGERPRINT     → mbrojtje e PIN / Secrets
+  • READ_GSERVICES                      → vjen nga Google Play Services
+
+Pozitive:
+  - Nuk ka READ_CALENDAR, READ_CONTACTS, LOCATION, MANAGE_EXTERNAL_STORAGE, etj.
+  - Microphone dhe Fingerprint janë required="false".
+  - allowBackup=false.
+
+Këshillë: Në Play Console → App content → Sensitive permissions, justifiko RECORD_AUDIO si "Voice dictation / AI voice notes – only on user action".
+
+
+4. STRUKTURA & CILËSIA E BUILD-IT
+--------------------------------------------------------------------------------
+- Capacitor hybrid (React + native bridge) – normal dhe i pranueshëm.
+- Adaptive icons + multiple densities – OK.
+- FileProvider i konfiguruar – OK.
+- Firebase Auth + Credentials API – OK.
+- Nuk ka cleartext traffic të detyruar.
+- Version code 8572 / name 1.6.0.17 – në rregull (rrit versionCode për çdo upload të ri).
+
+
+5. CHECKLIST PËR GEMINI STUDIO / HIDROGEN (ÇFARË DUHET BËRË)
+--------------------------------------------------------------------------------
+Për të njoftuar GeminiStudioHidrogen që të ngarkojë pa problem, dërgo këtë listë:
+
+□ 1. Nënshkruaj AAB-në me release/upload keystore (aktualisht është unsigned).
+□ 2. Mer SHA-1 e certifikatës së release dhe regjistroje:
+      - Në Firebase Console (Android app)
+      - Në Google Cloud Console (API Key restrictions)
+□ 3. Kufizo API Key-n AIzaSyCADU2_rCXNhN4sDUjZAYgXbG8v_bQpRCI vetëm për package com.notebook3.app + SHA-1.
+□ 4. Krijo dhe publiko Privacy Policy URL (GitHub Pages ose website).
+□ 5. Në Play Console:
+      - Krijo aplikacionin e ri (nëse nuk ekziston) me package com.notebook3.app
+      - Ngarko AAB-në e nënshkruar
+      - Plotëso Store listing (titull, përshkrim i shkurtër/i gjatë, screenshots, ikona 512x512)
+      - Plotëso Data safety form
+      - Shto Privacy Policy URL
+      - Plotëso Content rating questionnaire
+      - Target audience & content
+□ 6. Testo release build-in në pajisje reale (biometrics, mikrofon, njoftime, ruajtje skedarësh, Firebase login).
+□ 7. (Opsionale por e rekomanduar) Aktivizo Play App Signing.
+□ 8. Sigurohu që GitHub repository secrets janë të vendosura për build-et e ardhshme (ANDROID_KEYSTORE_*).
+
+
+6. INFORMACION TEKNIK I FIREBASE / GOOGLE QË DUHET MBROJTUR
+--------------------------------------------------------------------------------
+Project ID          : gen-lang-client-0285886461
+API Key             : AIzaSyCADU2_rCXNhN4sDUjZAYgXbG8v_bQpRCI   ← KUFIZO MENJËHERË
+App ID (web)        : 1:763941768009:web:a9f760da30e951bae1e898
+Auth Domain         : gen-lang-client-0285886461.firebaseapp.com
+Storage Bucket      : gen-lang-client-0285886461.firebasestorage.app
+Firestore Database  : ai-studio-bllokshnimesh-fe0a6f50-7b1e-4001-9fc6-a49aae413afa
+OAuth Client ID     : 763941768009-56j7cf164lf54kabjjin37nj7d4cmp98.apps.googleusercontent.com
+
+Këto vlera janë tashmë të ekspozuara në AAB. Kufizimi me package name + SHA-1 është mbrojtja kryesore.
+
+
+7. REKOMANDIME SHTESË (JO BLOKUESE, POR TË DOBISHME)
+--------------------------------------------------------------------------------
+- Rrit versionCode në çdo build të ri (8573, 8574…).
+- Shto screenshots të mira (telefon + tablet) dhe feature graphic.
+- Përshkrimi në Play Store mund të përdorë tekstin që ke tashmë në app (multilingual).
+- Konsidero të shtosh një "Data deletion" link edhe në Privacy Policy URL.
+- Monitoro Firebase Usage / Quotas (në kod ka tashmë mbrojtje për resource-exhausted).
+- Nëse përdor Gemini API Key, mos e hardcodo; mbaje në Secrets (siç bën tashmë workflow-i).
+
+
+8. KONKLUZION FINAL
+--------------------------------------------------------------------------------
+Aplikacioni NoteBook3 është teknikisht i mirë strukturuar, me targetSdk të lartë, leje të arsyeshme dhe privatësi të deklaruar mirë.
+
+Pengesa e vetme që e bën të pamundur ngarkimin e menjëhershëm është:
+  → AAB-ja aktuale është UNSIGNED
+  → API Key i Firebase nuk është i kufizuar me SHA-1 të release
+  → Mungon Privacy Policy URL publike
+
+Pasi të rregullohen këto 3 pika (+ Data Safety form), aplikacioni mund të ngarkohet dhe të kalojë review-n e Google Play pa probleme të mëdha.
+
+Raporti është gati për t’ia dërguar GeminiStudioHidrogen.
+
+================================================================================
+Fund i raportit – Analizuar me bundletool 1.17.2 + aapt + inspection e assets
+================================================================================

@@ -11074,7 +11074,7 @@ const exportChatResponseToPdf = async () => {
              .map(d => ({ id: d.id, title: d.title, updatedAt: d.updatedAt }))
        }));
        const backupData = {
-          version: '1.6.0',
+          version: '1.6.1',
           exportedAt: new Date().toISOString(),
           documents: docsSnapshot,
           customLabels: exportedLabels,
@@ -11406,7 +11406,7 @@ const exportChatResponseToPdf = async () => {
                      .map(d => ({ id: d.id, title: d.title, updatedAt: d.updatedAt }))
                }));
                const data = {
-                   version: '1.6.0',
+                   version: '1.6.1',
                    exportedAt: new Date().toISOString(),
                    documents: docsSnapshot,
                    blueText: latestBlueTextRef.current,
@@ -21153,7 +21153,7 @@ const exportChatResponseToPdf = async () => {
                      <div className="min-w-0">
                         <h3 className="text-sm sm:text-base font-extrabold truncate flex items-center gap-2">
                            {t('Rreth NoteBook3 & Privatësia', 'About NoteBook3 & Privacy')}
-                           <span className="px-2 py-0.5 rounded-full text-[10px] font-mono font-black bg-emerald-500/15 text-emerald-500 border border-emerald-500/30">v1.6.0</span>
+                           <span className="px-2 py-0.5 rounded-full text-[10px] font-mono font-black bg-emerald-500/15 text-emerald-500 border border-emerald-500/30">v1.6.1</span>
                         </h3>
                         <p className={`text-[11px] truncate ${isDark ? 'text-zinc-400' : 'text-zinc-500'}`}>
                            com.notebook3.app · {t('Gati për Google Play & GitHub APK', 'Google Play & GitHub APK Ready')}
@@ -21239,7 +21239,7 @@ const exportChatResponseToPdf = async () => {
                         <div className="grid grid-cols-2 gap-2.5">
                            <div className={`p-3 rounded-xl border ${isDark ? 'bg-zinc-950/60 border-zinc-800' : 'bg-white border-zinc-200'}`}>
                               <div className="text-[10px] font-bold uppercase text-zinc-500">{t('Versioni', 'Version')}</div>
-                              <div className="text-sm font-black mt-0.5">1.6.0</div>
+                              <div className="text-sm font-black mt-0.5">1.6.1</div>
                            </div>
                            <div className={`p-3 rounded-xl border ${isDark ? 'bg-zinc-950/60 border-zinc-800' : 'bg-white border-zinc-200'}`}>
                               <div className="text-[10px] font-bold uppercase text-zinc-500">{t('ID e Paketës', 'Package ID')}</div>
@@ -21275,9 +21275,9 @@ const exportChatResponseToPdf = async () => {
                            type="button"
                            onClick={() => {
                               const policyText = t(
-                                 'NoteBook3 (com.notebook3.app) v1.6.0 — Publikues: Genti83 (në bashkëpunim me Gemini Studio). Politikë Privatësie: Offline-First, zero reklama/gjurmues, zero READ_CALENDAR ose MANAGE_EXTERNAL_STORAGE. Sinkronizimi Firebase/GitHub Gist dhe funksionet AI përdoren vetëm me kërkesë të përdoruesit, me të drejtë të plotë për fshirje të dhënash (Settings -> App Reset).',
-                                 'NoteBook3 (com.notebook3.app) v1.6.0 — Publisher: Genti83 (in collaboration with Gemini Studio). Privacy Policy: Offline-First, zero ads/trackers, no READ_CALENDAR or MANAGE_EXTERNAL_STORAGE. Optional cloud sync and AI features require explicit user action, with full user data deletion via Settings -> App Reset.',
-                                 'NoteBook3 (com.notebook3.app) v1.6.0 — Εκδότης: Genti83 (σε συνεργασία με Gemini Studio). Πολιτική Απορρήτου: Offline-First, μηδέν διαφημίσεις/ιχνηλάτες, χωρίς READ_CALENDAR ή MANAGE_EXTERNAL_STORAGE. Ο συγχρονισμός Firebase/GitHub Gist και οι λειτουργίες AI ενεργοποιούνται μόνο από τον χρήστη, με πλήρη διαγραφή δεδομένων (Ρυθμίσεις -> Επαναφορά).'
+                                 'NoteBook3 (com.notebook3.app) v1.6.1 — Publikues: Genti83 (në bashkëpunim me Gemini Studio). Politikë Privatësie: Offline-First, zero reklama/gjurmues, zero READ_CALENDAR ose MANAGE_EXTERNAL_STORAGE. Sinkronizimi Firebase/GitHub Gist dhe funksionet AI përdoren vetëm me kërkesë të përdoruesit, me të drejtë të plotë për fshirje të dhënash (Settings -> App Reset).',
+                                 'NoteBook3 (com.notebook3.app) v1.6.1 — Publisher: Genti83 (in collaboration with Gemini Studio). Privacy Policy: Offline-First, zero ads/trackers, no READ_CALENDAR or MANAGE_EXTERNAL_STORAGE. Optional cloud sync and AI features require explicit user action, with full user data deletion via Settings -> App Reset.',
+                                 'NoteBook3 (com.notebook3.app) v1.6.1 — Εκδότης: Genti83 (σε συνεργασία με Gemini Studio). Πολιτική Απορρήτου: Offline-First, μηδέν διαφημίσεις/ιχνηλάτες, χωρίς READ_CALENDAR ή MANAGE_EXTERNAL_STORAGE. Ο συγχρονισμός Firebase/GitHub Gist και οι λειτουργίες AI ενεργοποιούνται μόνο από τον χρήστη, με πλήρη διαγραφή δεδομένων (Ρυθμίσεις -> Επαναφορά).'
                               );
                               navigator.clipboard.writeText(policyText);
                               showToast(t('✓ Politika e Privatësisë u kopjua!', '✓ Privacy Policy copied!'));
@@ -21286,6 +21286,22 @@ const exportChatResponseToPdf = async () => {
                         >
                            <Copy className="w-3.5 h-3.5" /> {t('Kopjo Përmbledhjen e Privatësisë', 'Copy Privacy Policy Summary')}
                         </button>
+                        <div className={`p-3 rounded-xl border space-y-2 ${isDark ? 'bg-zinc-950/60 border-zinc-800' : 'bg-white border-zinc-200'}`}>
+                           <div className="text-[11px] font-extrabold text-blue-500">{t('URL Publike e Politikës së Privatësisë (Play Console)', 'Public Privacy Policy URL (Play Console)')}</div>
+                           <div className={`text-[11px] font-mono break-all px-2.5 py-1.5 rounded-lg border ${isDark ? 'bg-zinc-900 border-zinc-800 text-zinc-300' : 'bg-zinc-50 border-zinc-200 text-zinc-700'}`}>
+                              https://ais-pre-dva77knoqcna5xt4l6qx7i-4359193177.europe-west1.run.app/privacy.html
+                           </div>
+                           <button
+                              type="button"
+                              onClick={() => {
+                                 navigator.clipboard.writeText('https://ais-pre-dva77knoqcna5xt4l6qx7i-4359193177.europe-west1.run.app/privacy.html');
+                                 showToast(t('✓ Linku i Privatësisë u kopjua!', '✓ Privacy Policy URL copied!'));
+                              }}
+                              className="w-full h-8 rounded-lg bg-blue-600 hover:bg-blue-500 text-white font-bold text-[11px] flex items-center justify-center gap-1.5"
+                           >
+                              <Copy className="w-3.5 h-3.5" /> {t('Kopjo URL-në Publike (/privacy.html)', 'Copy Public Privacy URL (/privacy.html)')}
+                           </button>
+                        </div>
                      </div>
                   )}
 
@@ -21318,8 +21334,8 @@ const exportChatResponseToPdf = async () => {
                            <ul className={`list-disc pl-4 space-y-1.5 ${isDark ? 'text-zinc-300' : 'text-zinc-600'}`}>
                               <li>{t('Package ID fiks: com.notebook3.app · Android Target SDK 36 (minSdk 24).', 'Fixed Package ID: com.notebook3.app · Android Target SDK 36 (minSdk 24).')}</li>
                               <li>{t('VersionCode dinamik në GitHub Actions (rritet automatikisht në çdo Update për Play Console).', 'Dynamic versionCode in GitHub Actions (auto-increments on every update for Play Console).')}</li>
-                              <li>{t('Skedari .aab (bundleRelease) gjenerohet automatikisht bashkë me APK-në e instalueshme në pajisje.', 'Signed .aab (bundleRelease) is built automatically alongside the installable phone APK.')}</li>
-                              <li>{t('Pa MANAGE_EXTERNAL_STORAGE dhe pa READ_CALENDAR — kalon rishikimin e Google Play pa pengesa.', 'No MANAGE_EXTERNAL_STORAGE or READ_CALENDAR — passes Google Play policy checks cleanly.')}</li>
+                              <li>{t('Skedari .aab (NoteBook3-playstore-signed.aab) nënshkruhet & verifikohet automatikisht me Upload Keystore + gjurmët SHA-1/SHA-256 shfaqen në GitHub Build Summary.', 'Signed .aab (NoteBook3-playstore-signed.aab) is built & verified automatically with Upload Keystore, printing SHA-1/SHA-256 in the GitHub Build Summary.')}</li>
+                              <li>{t('Privacy Policy URL publike (/privacy.html) gati për Store Listing & Data Safety · Pa MANAGE_EXTERNAL_STORAGE dhe pa READ_CALENDAR.', 'Public Privacy Policy URL (/privacy.html) ready for Store Listing & Data Safety · No MANAGE_EXTERNAL_STORAGE or READ_CALENDAR.')}</li>
                            </ul>
                         </div>
                         <button
@@ -21870,7 +21886,7 @@ const exportChatResponseToPdf = async () => {
                            <span className="flex items-center gap-3">
                               <ShieldCheck className="w-4 h-4 shrink-0" /> {t('Rreth App, Privatësia & Lejet', 'About App, Privacy & Permissions')}
                            </span>
-                           <span className="text-[10px] font-mono opacity-80">v1.6.0</span>
+                           <span className="text-[10px] font-mono opacity-80">v1.6.1</span>
                        </button>
                        <button
                           onClick={() => {
