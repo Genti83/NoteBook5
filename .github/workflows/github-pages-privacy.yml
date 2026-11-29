@@ -38,3 +38,12 @@ jobs:
       - name: Deploy to GitHub Pages
         id: deployment
         uses: actions/deploy-pages@v4
+
+      - name: Publish Privacy Policy URL Summary
+        run: |
+          {
+            echo "### NoteBook 3 Public Privacy Policy (Play Console & Data Safety)"
+            echo "- **Live Privacy Policy URL:** \`${{ steps.deployment.outputs.page_url }}privacy.html\`"
+            echo "- **Data Deletion Anchor URL:** \`${{ steps.deployment.outputs.page_url }}privacy.html#data-deletion\`"
+            echo "- Copy this URL into **Google Play Console -> App content -> Privacy policy**."
+          } >> "$GITHUB_STEP_SUMMARY"

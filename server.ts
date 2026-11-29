@@ -187,10 +187,10 @@ async function startServer() {
         textColorMode: textColorMode !== undefined ? textColorMode : db[key]?.textColorMode,
         textSize: textSize !== undefined ? textSize : db[key]?.textSize,
         textWeight: textWeight !== undefined ? textWeight : db[key]?.textWeight,
-        pin: pin !== undefined ? pin : db[key]?.pin,
-        gistToken: gistToken !== undefined ? gistToken : db[key]?.gistToken,
+        pin: null,
+        gistToken: null,
         gistId: gistId !== undefined ? gistId : db[key]?.gistId,
-        geminiKey: req.body.geminiKey !== undefined ? req.body.geminiKey : db[key]?.geminiKey,
+        geminiKey: null,
         settingsUpdatedAt: resolvedSettingsUpdatedAt,
         lastUpdated
       };
@@ -273,13 +273,52 @@ async function startServer() {
         textColorMode: record.textColorMode || 'default',
         textSize: record.textSize,
         textWeight: record.textWeight,
-        pin: record.pin,
-        gistToken: record.gistToken,
+        pin: null,
+        gistToken: null,
         gistId: record.gistId,
-        geminiKey: record.geminiKey,
+        geminiKey: null,
         settingsUpdatedAt: record.settingsUpdatedAt || record.lastUpdated || null,
         lastUpdated: record.lastUpdated
       });
+    } catch (err: any) {
+      return res.status(500).json({ success: false, error: err.message });
+    }
+  });
+
+  app.delete('/api/cloud/account', (req, res) => {
+    try {
+      const verified = getVerifiedUser(req);
+      if (!verified) {
+        return res.status(401).json({ success: false, error: 'Unauthorized' });
+      }
+      const candidateKeys = Array.from(
+        new Set(
+          [verified.email, verified.uid]
+            .filter((v): v is string => Boolean(v))
+            .map((v) => v.toLowerCase())
+        )
+      );
+      const db = readCloudDb();
+      for (const k of candidateKeys) {
+        delete db[k];
+        delete db[`${k}_backups`];
+      }
+      writeCloudDb(db);
+
+      try {
+        if (fs.existsSync(MEDIA_DIR)) {
+          const hashes = candidateKeys.map((k) => `${userMediaHash(k)}__`);
+          for (const fname of fs.readdirSync(MEDIA_DIR)) {
+            if (hashes.some((prefix) => fname.startsWith(prefix))) {
+              try {
+                fs.unlinkSync(path.join(MEDIA_DIR, fname));
+              } catch {}
+            }
+          }
+        }
+      } catch {}
+
+      return res.json({ success: true, message: 'Server cloud account and backup snapshots deleted.' });
     } catch (err: any) {
       return res.status(500).json({ success: false, error: err.message });
     }
@@ -403,20 +442,6 @@ async function startServer() {
 
       let apiKey = (geminiKey || '').trim();
       if (isPlaceholderKey(apiKey)) apiKey = '';
-
-      if (!apiKey) {
-        const verified = getVerifiedUser(req);
-        const activeUserKey = verified ? (verified.email || verified.uid).toLowerCase() : (userEmail || '').trim().toLowerCase();
-        if (activeUserKey) {
-          const db = readCloudDb();
-          if (db[activeUserKey] && db[activeUserKey].geminiKey) {
-            const storedKey = String(db[activeUserKey].geminiKey).trim();
-            if (!isPlaceholderKey(storedKey)) {
-              apiKey = storedKey;
-            }
-          }
-        }
-      }
 
       if (apiKey && !isSupportedGoogleKeyFormat(apiKey)) {
         console.warn(`Ignoring unrecognized API key format: ${apiKey.slice(0, 6)}...`);
@@ -682,11 +707,11 @@ TI GJITHMONË DUHET TË KTHESH PËRGJIGJEN TËNDE NË FORMATIN JSON SI MË POSHT
 Kthe VETËM JSON të vlefshëm pa koodblock markdown! (Mos vendos veprime tek "actions" ose "pdfReport" nëse përdoruesi nuk i ka kërkuar, por përfshi "pdfReport" dhe "GENERATE_PDF_REPORT" sa herë përdoruesi kërkon PDF, raport të detajuar, llogaritje për arkivim ose eksport dokumenti).`;
 
       // Use only valid active Gemini models per @google/genai guidelines.
-      const baseCandidates = ['gemini-4-hydrogen', 'gemini-3.1-flash-lite'];
+      const baseCandidates = ['gemini-4-hydrogen', 'gemini-3.1-flash-lite', 'gemini-2.5-flash'];
       const keyTag = apiKey.slice(-8);
       const nowMs = Date.now();
       const activeCandidates = baseCandidates.filter(m => (modelCooldownUntil.get(`${keyTag}:${m}`) || 0) <= nowMs);
-      const candidateModels = activeCandidates.length > 0 ? activeCandidates : ['gemini-3.1-flash-lite'];
+      const candidateModels = activeCandidates.length > 0 ? activeCandidates : ['gemini-3.1-flash-lite', 'gemini-2.5-flash'];
       let lastError: any = null;
 
       const buildParts = () => {
@@ -1042,7 +1067,7 @@ Kthe VETËM JSON të vlefshëm pa koodblock markdown! (Mos vendos veprime tek "a
       res.setHeader('Cache-Control', 'no-store');
       return res.sendFile(target);
     }
-    return res.json({ version: '1.6.2', packageId: 'com.notebook3.app' });
+    return res.json({ version: '1.6.3', packageId: 'com.notebook3.app' });
   });
 
   // Vite middleware for development (initialize asynchronously so port 3000 binds immediately)

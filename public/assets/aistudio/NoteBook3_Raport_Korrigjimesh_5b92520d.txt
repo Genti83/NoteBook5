@@ -1,0 +1,240 @@
+================================================================================
+NOTEBOOK 3 (com.notebook3.app) - RAPORT KORRIGJIMESH PER PLAY STORE PUBLIK
+Baza: analiza e AAB-se NoteBook3-playstore-signed.aab (v1.6.2.20, versionCode 11751)
+Data: 29 Nentor 2026
+================================================================================
+
+RREGULLI KRYESOR (per Gemini Studio / Grok Studio)
+NDRYSHO VETEM ato qe jane listuar me poshte. MOS ndrysho strukturen e app-it:
+ekranet, menyte, tabelat, listat e punes, kalendarin, PIN/Secrets, ruajtjen
+TXT/PDF, AI Chat, sinkronizimin Firebase dhe Gist. Cdo korrigjim eshte i vogel
+dhe i izoluar.
+
+--------------------------------------------------------------------------------
+A. CFARE ESHTE NE RREGULL TANI (mos e prek)
+--------------------------------------------------------------------------------
+[OK] AAB nenshkruar me upload key te vertete (CN=NoteBook3 Publisher, RSA 2048,
+     vlefshem deri 2054). Nuk eshte me "Android Debug".
+     SHA-1: 08:4B:78:34:8A:1E:BE:37:96:65:FF:85:9E:5F:37:A3:33:52:54:55
+[OK] Jo debuggable. targetSdk 36, minSdk 24.
+[OK] Leje te arsyeshme: INTERNET, ACCESS_NETWORK_STATE, RECORD_AUDIO (opsional),
+     POST_NOTIFICATIONS, VIBRATE, USE_BIOMETRIC, USE_FINGERPRINT.
+     Nuk ka lokacion, kontakte, READ_CALENDAR, MANAGE_EXTERNAL_STORAGE.
+[OK] Pa reklama dhe pa analytics SDK. Nuk ka biblioteka native (16 KB OK).
+
+--------------------------------------------------------------------------------
+B. KORRIGJIME TE DETYRUESHME NE KOD / BUILD (para AAB-se se re)
+--------------------------------------------------------------------------------
+
+B1. HIQ SKEDARET QE NUK DUHEN NGA PAKETA  (rrezik sigurie + pamjaftueshmeri)
+    Ende jane brenda AAB-se:
+      public/assets/aistudio/NoteBook3_PlayStore_Raport_Komplet_*.txt
+         (permban API key, Project ID, App ID, Firestore DB ID)
+      public/assets/aistudio/Screenshot_*.jpg
+      public/server.cjs  dhe  public/server.cjs.map
+         (server Express nga AI Studio, nuk perdoret ne Android)
+    Zgjidhja: fshiji nga folderi public/ (ose nga burimi qe kopjohet ne dist/),
+    ri-ndertoje, pastaj kontrollo qe nuk ka mbetur asgje (shih seksionin F).
+
+B2. PRIVACY POLICY URL  (URL e perhershme, jo preview i AI Studio)
+    Tani linku brenda app-it eshte:
+      https://ais-pre-...europe-west1.run.app/privacy.html
+    Kjo eshte adrese e perkohshme dhe mund te ndalet. Play kerkon URL publike,
+    stabile, jo PDF, pa login.
+    Zgjidhja: publiko te njejten faqe (privacy.html) ne GitHub Pages, p.sh.
+      https://genti83.github.io/notebook3-privacy/privacy.html
+    (krijo repo publik "notebook3-privacy", ngarko privacy.html, aktivizo Pages).
+    Pastaj zevendeso linkun ne kod dhe perdore te njejtin URL ne Play Console.
+
+B3. FSHIRJA E LLOGARISE  (kerkese e Play per app me hyrje me llogari)
+    App-i ka Google Sign-In / Firebase Auth. Play kerkon:
+      (1) opsion brenda app-it per te fshire llogarine dhe te dhenat,
+      (2) nje URL web ku perdoruesi mund te kerkoje fshirjen.
+    Ne kod nuk u gjet thirrje deleteUser per llogarine Firebase.
+    Korrigjimi minimal (pa ndryshuar ekranet): ne rrjedhen ekzistuese
+    "Cilesimet -> Fshi te gjitha te dhenat (App Reset)" shto, kur perdoruesi
+    eshte i kyqur:
+      - fshirja e dokumenteve te tij ne Firestore (dhe Storage nese ka media),
+      - pastaj deleteUser(auth.currentUser);
+        nese Firebase kthen "requires-recent-login", beje re-autentikim me
+        Google dhe provo prape.
+    URL per fshirje (web): ne privacy.html shto nje seksion "Fshirja e te
+    dhenave" me hapat ne app + nje email kontakti real. Perdore te njejtin URL
+    (ose #fshirja ne te) ne fushen "Data deletion" te Play Console.
+
+B4. PIN DHE CELESI GEMINI MOS SINKRONIZOHEN NE CLOUD
+    Ne kod, objekti i cilesimeve qe ruhet ne backup/sinkronizim permban fushat
+    "pin" dhe "geminiKey" (gistToken tashme eshte null). Keto jane te dhena
+    private dhe nuk duhet te ngarkohen ne Firestore/Gist.
+    Korrigjimi minimal: ne funksionet qe ndertojne payload-in e sinkronizimit
+    vendos pin:null dhe geminiKey:null (njesoj si gistToken), dhe mos i rikthe
+    nga cloud-i ne localStorage. Ruajtja lokale mbetet si tani.
+    Nese versione te meparshme kane ngarkuar kete ne cloud, pastro nje here ato
+    dy fusha ne dokumentet ekzistuese dhe ne Gist-et e vjeter.
+    (Opsionale, me vone: ruaje PIN/Gemini key/Gist token ne ruajtje te sigurt
+    Android ne vend te localStorage te paenkriptuar.)
+
+B5. PERDITESO TEKSTIN E PRIVACY POLICY (te njejtin ne app dhe ne URL publike)
+    Shto saktesisht kete, pa hequr asgje ekzistuese:
+      - AI Assistant dergon tekstin e prompt-it (dhe audion kur perdor
+        diktimin) te Google Gemini API (generativelanguage.googleapis.com),
+        vetem kur perdoruesi e dergon vete. Perdoret celesi Gemini i vete
+        perdoruesit, i ruajtur vetem ne pajisje.
+      - Sinkronizimi Firebase: te dhenat ruhen ne Google Firebase (Auth +
+        Firestore) nen llogarine e perdoruesit.
+      - GitHub Gist: backup ne Gist te fshehte te perdoruesit; token-i GitHub
+        (scope: gist) ruhet vetem ne pajisje.
+      - Seksion "Fshirja e te dhenave" me hapat dhe emailin e kontaktit.
+      - Kontakt: nje email real te zhvilluesit (jo vetem "Play contact").
+    Politika duhet te perputhet 100% me Data Safety (seksioni D).
+
+B6. AI-GENERATED CONTENT (politika e Play per AI gjenerues)
+    Aplikacionet me chat AI duhet te ofrojne ne app nje menyre per te raportuar
+    ose shenuar pergjigje te pahijshme/te dobishme. Shto nje veprim te vogel
+    "Raporto / Feedback" pran pergjigjes se AI ose ne menune e AI Chat
+    (mund te hape email te parapergatitur). Nuk ndryshon strukturen.
+    Verifiko kerkesen aktuale ne Play Console > Policy, pasi ndryshon.
+
+B7. VERSIONI
+    Rrit versionCode (> 11751, p.sh. 11752) per cdo AAB te ri qe ngarkohet.
+    versionName mund te mbetet ose rritet (p.sh. 1.6.3).
+
+B8. MODELET GEMINI
+    Kodi provon "gemini-4-hydrogen" dhe pastaj "gemini-3.1-flash-lite".
+    Verifiko ne Google AI Studio qe emrat ekzistojne dhe jane te lejuar per
+    celesin e perdoruesit; nese i pari nuk ekziston, hiqe nga lista qe te mos
+    shkaktoje kerkesa te dështuara. Mos hardcodo asnje Gemini API key.
+
+B9. MANIFESTI FINAL
+    Konfirmo qe ne AAB-ne e re ka android:allowBackup="false" (APK e meparshme e
+    kishte; ne AAB nuk u lexua dot qarte). Mos shto leje te reja.
+
+--------------------------------------------------------------------------------
+C. GOOGLE CLOUD / FIREBASE / GITHUB  (i ben ti vete ne console)
+--------------------------------------------------------------------------------
+Projekti: gen-lang-client-0285886461
+
+C1. SHA-1 ne Firebase (Project settings -> app Android com.notebook3.app):
+      - SHA-1 i upload key:  08:4B:78:34:8A:1E:BE:37:96:65:FF:85:9E:5F:37:A3:33:52:54:55
+      - PAS ngarkimit ne Play: shto edhe SHA-1 (dhe SHA-256) te "App signing key"
+        nga Play Console -> Setup -> App signing. Pa kete Google Sign-In mund te
+        dështojë ne versionin qe shperndahet nga Play.
+    Ne Google Cloud -> Credentials: OAuth client Android me po kete package + SHA-1.
+
+C2. API KEY (AIzaSyCADU... , e dukshme ne kod; normale per Firebase por duhet
+    kufizuar):
+      - API restrictions: vetem Identity Toolkit, Token Service/Secure Token,
+        Cloud Firestore (dhe Storage nese perdoret). Mos lejo Generative
+        Language API ne kete key.
+      - Application restrictions: provo "Android apps" (package + SHA-1).
+        KUJDES: kerkesat nga WebView (Firebase JS SDK) mund te mos kalojne me
+        kete kufizim. Pas ndryshimit TESTO hyrjen dhe sinkronizimin ne pajisje.
+        Nese prishen, perdor kufizimin me HTTP referrer te lejuar vetem per
+        origjinen e app-it dhe mbaje kufizimin e API-ve.
+
+C3. FIRESTORE / STORAGE RULES: vetem pronari i dokumentit.
+      match /users/{uid}/{document=**} { allow read, write: if request.auth != null && request.auth.uid == uid; }
+    (pershtat me emrat e koleksioneve te tua). Asnje rregull publik
+    "allow read, write: if true".
+
+C4. OAuth consent screen (Google Cloud): emri i app-it, email mbeshtetjeje,
+    URL e privacy policy (ajo e GitHub Pages), domain i autorizuar, publiko
+    (In production). Perdor vetem scope bazike (email/profile).
+
+C5. Firebase Auth -> Authorized domains: lejo vetem domain-et qe perdor.
+
+C6. GitHub Gist: token personal i perdoruesit me scope vetem "gist"; Gist-et
+    krijohen "public:false". Mos vendos asnje GitHub token/secret ne kod.
+    (GITHUB_CLIENT_SECRET ekziston vetem si variabel mjedisi ne server.cjs,
+    qe do hiqet nga paketa ne B1.)
+
+C7. Gemini: perdoruesi fut celesin e vet; kushtet e Gemini API vlejne per te.
+    Mos publiko asnje celes tende ne app.
+
+--------------------------------------------------------------------------------
+D. PLAY CONSOLE - PLOTESIMI
+--------------------------------------------------------------------------------
+D1. Krijo app-in: com.notebook3.app, pa pagese ose me pagese sipas deshires.
+D2. Aktivizo Play App Signing; ngarko AAB-ne me upload key (e njejta qe e
+    nenshkroi; ruaje keystore-in dhe fjalekalimin ne 2-3 vende te sigurta).
+D3. Store listing: titull, pershkrim i shkurter/gjate, ikona 512x512,
+    feature graphic 1024x500, minimumi 2 screenshots telefoni.
+D4. App content:
+      - Privacy policy URL (GitHub Pages).
+      - Ads: Jo.
+      - App access: nese funksionet cloud kerkojne hyrje, shpjego qe hyrja eshte
+        opsionale dhe funksionet baze punojne pa llogari; per rishikuesin
+        jep hapat ose nje llogari testimi.
+      - Content rating: pyetesori (nuk ka dhune/te rritur; ka AI chat).
+      - Target audience: 13+ ose 18+ (jo per femije).
+      - Data safety (shih me poshte).
+      - Account deletion: URL e seksionit te fshirjes.
+      - Permissions: RECORD_AUDIO shpjegohet si "diktim me zë, vetem kur preket
+        mikrofoni".
+
+    DATA SAFETY - pergjigje te sugjeruara (duhet te perputhen me kodin):
+      Collects data: PO (opsionale, vetem kur perdoruesi aktivizon cloud/AI)
+      Shared with third parties: JO (Firebase/Gemini/GitHub trajtohen si
+        sherbime qe veprojne per perdoruesin; kontrollo percaktimin e Play per
+        "service provider" ne formular).
+      Llojet:
+        - Personal info: Email address, User IDs (Firebase Auth)
+        - App activity / Files and docs: permbajtja e shenimeve (kur sync aktiv)
+        - Audio: voice (kur dërgohet ne AI)
+        - Messages/other: prompt-et AI (kur dergohen)
+      Encrypted in transit: PO (HTTPS).
+      Users can request deletion: PO (brenda app-it + URL web).
+      Collection optional: PO.
+
+D5. TESTIM PARA PUBLIKIMIT:
+      - Fillo me Internal testing (instalo nga Play, testo hyrjen Google,
+        sinkronizimin, Gist, AI, mikrofonin, njoftimet, biometrine, PDF/TXT).
+      - Llogari te reja zhvilluesi personale mund te kene kerkese per Closed
+        testing me nje numer testuesish per disa dite perpara aksesit ne
+        Production. Kontrollo kerkesen aktuale ne Play Console (Dashboard).
+
+--------------------------------------------------------------------------------
+E. PROMPT I GATSHEM PER GEMINI STUDIO (kopjo/ngjit)
+--------------------------------------------------------------------------------
+"Mos ndrysho strukturen, ekranet apo funksionet ekzistuese te NoteBook 3.
+Bej vetem keto ndryshime minimale:
+1) Hiq nga paketa final: public/assets/aistudio/* (raporti .txt dhe screenshot),
+   public/server.cjs dhe server.cjs.map.
+2) Zevendeso URL e privacy policy ne kod me
+   https://genti83.github.io/notebook3-privacy/privacy.html
+3) Ne rrjedhen Settings -> Delete all data: kur perdoruesi eshte i kyqur, fshi
+   dokumentet e tij ne Firestore/Storage dhe pastaj deleteUser(); trajto
+   auth/requires-recent-login me re-autentikim Google dhe provo prape.
+4) Ne payload-in e sinkronizimit (Firestore dhe Gist) vendos pin:null dhe
+   geminiKey:null (si gistToken) dhe mos i rikthe nga cloud.
+5) Perditeso privacy.html (dhe tekstin brenda app-it): Google Gemini API, Firebase,
+   GitHub Gist, seksion fshirjeje, email kontakti.
+6) Shto nje veprim 'Raporto/Feedback' per pergjigjet e AI Chat.
+7) Rrit versionCode ne 11752; sigurohu qe allowBackup=false dhe leje te reja nuk
+   shtohen. Mos hardcodo asnje API key ose token ne kod."
+
+--------------------------------------------------------------------------------
+F. KONTROLL PAS NDERTIMIT (Termux)
+--------------------------------------------------------------------------------
+  unzip -l NoteBook3-playstore-signed.aab | grep -E "aistudio|server.cjs|Raport|Screenshot"
+      -> duhet te mos kthehet asgje
+  unzip -p NoteBook3-playstore-signed.aab base/assets/public/assets/index-*.js \
+      | grep -c "ais-pre-"
+      -> duhet 0 (nuk ka me link preview)
+  keytool -printcert -file <(unzip -p NoteBook3-playstore-signed.aab META-INF/NOTEBOOK.RSA)
+      -> SHA-1 duhet te jete ai i upload key (08:4B:78:...)
+  Dergo AAB-ne e re per rikontroll perpara ngarkimit.
+
+--------------------------------------------------------------------------------
+G. REZYME
+--------------------------------------------------------------------------------
+Bllokuesi i nenshkrimit u zgjidh. Mbetet: pastrimi i paketes (B1), privacy URL e
+perhershme (B2), fshirja e llogarise (B3), PIN/Gemini key jashte cloud (B4),
+politike e perditesuar (B5), raportimi AI (B6), versioni (B7), pastaj
+cilesimet Firebase/Cloud (C) dhe Play Console (D). Asnje nga keto nuk kerkon
+ndryshim te struktures se app-it.
+
+Shenim: ky raport bazohet ne analizen e skedareve te ngarkuar. Nuk kam pasur
+akses ne Play Console, Firebase, Google Cloud apo GitHub, ndaj miratimi final
+nga Google nuk mund te garantohet.
+================================================================================

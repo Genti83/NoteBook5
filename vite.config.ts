@@ -1,3 +1,4 @@
+import fs from 'fs';
 import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
 import path from 'path';
@@ -11,6 +12,23 @@ export default defineConfig(({ command }) => {
     plugins: [
       react(),
       tailwindcss(),
+      ...(!isCapacitorBuild
+        ? []
+        : [
+            {
+              name: 'strip-android-excluded-assets',
+              closeBundle() {
+                for (const rel of ['dist/assets/aistudio', 'dist/server.cjs', 'dist/server.cjs.map']) {
+                  const target = path.resolve(__dirname, rel);
+                  try {
+                    if (fs.existsSync(target)) {
+                      fs.rmSync(target, { recursive: true, force: true });
+                    }
+                  } catch {}
+                }
+              }
+            }
+          ]),
       ...(!enablePwa
         ? []
         : [

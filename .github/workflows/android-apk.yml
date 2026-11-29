@@ -22,7 +22,7 @@ on:
         default: true
         type: boolean
       version_name:
-        description: 'Version Name opsional (psh 1.6.2)'
+        description: 'Version Name opsional (psh 1.6.3)'
         required: false
         type: string
       gemini_api_key:
@@ -56,7 +56,9 @@ jobs:
           VITE_GITHUB_REPO: ${{ github.repository }}
           VITE_GEMINI_API_KEY: ${{ github.event.inputs.gemini_api_key || secrets.VITE_GEMINI_API_KEY || secrets.GEMINI_API_KEY || vars.VITE_GEMINI_API_KEY || '' }}
           GEMINI_API_KEY: ${{ github.event.inputs.gemini_api_key || secrets.GEMINI_API_KEY || secrets.VITE_GEMINI_API_KEY || vars.GEMINI_API_KEY || '' }}
-        run: npm run build
+        run: |
+          npm run build
+          rm -rf dist/assets/aistudio dist/server.cjs dist/server.cjs.map
 
       - name: Add Android Platform
         run: |
@@ -70,7 +72,10 @@ jobs:
           fi
 
       - name: Sync Capacitor
-        run: npx cap sync android
+        run: |
+          rm -rf dist/assets/aistudio dist/server.cjs dist/server.cjs.map
+          npx cap sync android
+          rm -rf android/app/src/main/assets/public/assets/aistudio android/app/src/main/assets/public/server.cjs android/app/src/main/assets/public/server.cjs.map
 
       - name: Decode Release Keystore (if configured in Secrets)
         env:
@@ -344,7 +349,7 @@ jobs:
           fi
           echo "=== PËRMBAJTJA E DIREKTORISË ARTIFACTS ==="
           ls -lh artifacts/ || echo "Direktoria artifacts është bosh!"
-          echo "## NoteBook3 v1.6.2 Android Build Artifacts" >> "$GITHUB_STEP_SUMMARY"
+          echo "## NoteBook3 v1.6.3 Android Build Artifacts" >> "$GITHUB_STEP_SUMMARY"
           echo "" >> "$GITHUB_STEP_SUMMARY"
           echo "- **Direct Update APK Signing SHA-1:** \`${APK_DIRECT_SHA1:-N/A}\` (Keep using \`NoteBook3-release-installable.apk\` for in-place updates without uninstalling)." >> "$GITHUB_STEP_SUMMARY"
           echo "" >> "$GITHUB_STEP_SUMMARY"
@@ -388,8 +393,8 @@ jobs:
 
           if [ -n "$FILES_TO_UPLOAD" ]; then
             gh release create latest-apk \
-              --title "NoteBook3 v1.6.2 - Signed Play Store AAB & Direct-Update APK" \
-              --notes "Versioni i ri v1.6.2 i NoteBook3 (com.notebook3.app): Gjuha default English (me Shqip/Ελληνικά në Cilësime); Kushte & Pëlqim para lidhjes me Firebase dhe GitHub Gist; GitHub Gist Cloud Sign Up / Login privat i ndarë nga Firebase me leje vetëm 'gist'; njoftim Update brenda app-it; GitHub Pages Privacy Policy; AAB i nënshkruar për Play Console dhe NoteBook3-release-installable.apk për update direkt në telefon (pa hequr app-in e vjetër kur certifikata përputhet, SHA-1: ${APK_DIRECT_SHA1:-N/A})." \
+              --title "NoteBook3 v1.6.3 - Signed Play Store AAB & Direct-Update APK" \
+              --notes "Versioni i ri v1.6.3 i NoteBook3 (com.notebook3.app): Kolona me zmadhim automatik vertikal edhe në Online Cloud/Firebase/GitHub Gist; fshirje e plotë e llogarisë Firebase + të dhënave te App Reset; PIN & Gemini API Key nuk ngarkohen në Cloud; hequr skedarët e panevojshëm nga AAB/APK; Privacy Policy URL publike dhe raportim AI Feedback; versionCode >= 11752; AAB i nënshkruar për Play Console dhe NoteBook3-release-installable.apk për update direkt në telefon (SHA-1: ${APK_DIRECT_SHA1:-N/A})." \
               --prerelease \
               $FILES_TO_UPLOAD || echo "Gabim gjatë krijimit të release, po vazhdojmë..."
           else

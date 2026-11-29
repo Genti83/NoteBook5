@@ -235,6 +235,12 @@ export const EL_TRANSLATIONS: Record<string, string> = {
   'Work': 'Εργασία',
   'Personal': 'Προσωπικό',
 
+  'Report / Feedback': 'Αναφορά / Σχόλια',
+  'Report AI response / Send Feedback': 'Αναφορά απάντησης AI / Αποστολή σχολίων',
+  'Opening feedback / report email...': 'Άνοιγμα email αναφοράς / σχολίων...',
+  'Firebase account and all data permanently deleted.': 'Ο λογαριασμός Firebase και όλα τα δεδομένα διαγράφηκαν οριστικά.',
+  'Data deleted. Please sign in again and repeat App Reset to finalize Firebase account deletion.': 'Τα δεδομένα διαγράφηκαν. Συνδεθείτε ξανά και επαναλάβετε την επαναφορά για να ολοκληρώσετε τη διαγραφή του λογαριασμού Firebase.',
+
   // Calculator & Errors
   'Division by 0 not allowed': 'Απαγορεύεται ÷ 0',
   'Insert Σ Row': 'Εισαγωγή Γραμμής Σ',
@@ -1025,6 +1031,9 @@ export const EL_TRANSLATIONS: Record<string, string> = {
   'Underline Label': 'Υπογράμμιση Ετικέτας',
   '✓ Label underlined & synced!': '✓ Η ετικέτα υπογραμμίστηκε & συγχρονίστηκε!',
   '✓ Underline removed & synced!': '✓ Η υπογράμμιση αφαιρέθηκε & συγχρονίστηκε!',
+  '⚠️ This Gist is PUBLIC on GitHub! Delete it on gist.github.com and sync to a new private Gist.': '⚠️ Αυτό το Gist είναι ΔΗΜΟΣΙΟ στο GitHub! Διαγράψτε το στο gist.github.com και συγχρονίστε σε νέο ιδιωτικό Gist.',
+  '⚠️ Legacy Gist was PUBLIC and was replaced with a new PRIVATE Gist. Delete the old public Gist on gist.github.com!': '⚠️ Το παλιό Gist ήταν ΔΗΜΟΣΙΟ και αντικαταστάθηκε με νέο ΙΔΙΩΤΙΚΟ Gist. Διαγράψτε το παλιό δημόσιο Gist στο gist.github.com!',
+  '🛡️ API keys were automatically redacted from Gist for security (kept safely on your device).': '🛡️ Τα κλειδιά API αποκρύφθηκαν αυτόματα από το Gist για ασφάλεια (διατηρούνται με ασφάλεια στη συσκευή σας).',
 };
 
 export function translateDynamicToGreek(sq: string, en: string): string {

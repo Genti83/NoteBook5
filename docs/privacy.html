@@ -114,8 +114,8 @@
       <span class="badge">Google Play Policy Compliant · Offline-First</span>
       <h1>NoteBook 3 — Privacy Policy &amp; Data Safety</h1>
       <p class="meta">
-        Package ID: <code>com.notebook3.app</code> &nbsp;|&nbsp; Version: <code>1.6.2</code> &nbsp;|&nbsp;
-        Publisher: <strong>Genti83</strong> (in collaboration with Gemini Studio) &nbsp;|&nbsp;
+        Package ID: <code>com.notebook3.app</code> &nbsp;|&nbsp; Version: <code>1.6.3</code> &nbsp;|&nbsp;
+        Publisher: <strong>Genti83</strong> (<a href="mailto:genti8319@gmail.com">genti8319@gmail.com</a>) &nbsp;|&nbsp;
         Last updated: November 2026
       </p>
     </header>
@@ -135,18 +135,18 @@
       <p>Cloud features are 100% optional, require your explicit Terms &amp; Privacy consent beforehand, and are activated only when initiated by you:</p>
       <ul>
         <li>
-          <strong>Firebase Authentication &amp; Cloud Firestore Sync (Optional):</strong> If you choose to sign in and enable Cloud Backup,
-          your account email, Firebase User ID, and encrypted-in-transit notebook documents/labels/media are stored privately under your own authenticated Firebase account via HTTPS/TLS.
+          <strong>Firebase Authentication &amp; Cloud Firestore Sync (Optional):</strong> When you choose to sign in and enable Cloud Backup,
+          your data (account email, Firebase User ID, and notes/labels/media) is stored privately in <strong>Google Firebase (Auth + Firestore)</strong> under your own authenticated account via HTTPS/TLS. Your local app PIN and Gemini API key are never uploaded to Cloud.
         </li>
         <li>
-          <strong>GitHub Gist Cloud Sync (Optional, <code>gist</code> Scope Only):</strong> NoteBook 3 connects to your separate GitHub Gist account using strictly minimal <code>gist</code>-only access (never accessing repositories or other GitHub data) and stores backups inside your own private/secret Gist (<code>public: false</code>) over HTTPS. Firebase and GitHub Gist accounts remain strictly separated per user.
+          <strong>GitHub Gist Cloud Sync (Optional, <code>gist</code> Scope Only):</strong> NoteBook 3 stores backups in your own private/secret Gist (<code>public: false</code>) over HTTPS. Your GitHub token (strictly limited to <code>scope: gist</code>) is stored only on your device. Firebase and GitHub Gist accounts remain strictly separated per user.
         </li>
         <li>
-          <strong>AI Assistant Features (Optional):</strong> Only when you actively submit a prompt or voice note in the AI Chat panel is that prompt sent over HTTPS to process your request.
+          <strong>AI Assistant Features (Optional — Google Gemini API):</strong> Only when you actively submit a prompt (or voice audio when using dictation) in the AI Assistant—and after your explicit AI consent—is that input transmitted over HTTPS to the <strong>Google Gemini API</strong> (<code>generativelanguage.googleapis.com</code>). On Android APK it uses your own personal Gemini API key stored solely on your device; on the web version it connects via our HTTPS server route without storing your Gemini API key or AI prompts on the server.
         </li>
       </ul>
       <div class="box">
-        <strong>Data Safety Summary:</strong> Data collection is optional (user-initiated only, with explicit consent). Zero data is sold or shared with third parties. All network transfers use HTTPS encryption in transit.
+        <strong>Data Safety Summary:</strong> Data collection is optional (user-initiated only, with explicit consent for Firebase, GitHub Gist, and AI Assistant). Zero data is sold or shared with third-party advertisers. All network transfers use HTTPS encryption in transit.
       </div>
     </section>
 
@@ -166,7 +166,8 @@
       <p>You retain full ownership and control over your data at all times:</p>
       <ul>
         <li><strong>Delete individual records:</strong> Delete any note, Pad item, label, secret, or Trash entry inside the app; if Cloud Sync is enabled, deletions propagate to your cloud backup.</li>
-        <li><strong>Full App &amp; Cloud Reset:</strong> Open <strong>Settings &rarr; Delete all data (App Reset)</strong> inside NoteBook 3 to permanently wipe local storage and synced cloud records under your account.</li>
+        <li><strong>Full App, Cloud &amp; Account Deletion:</strong> Open <strong>Settings &rarr; Delete all data (App Reset)</strong> inside NoteBook 3 to permanently wipe local storage, clear server backup snapshots, delete synced Firestore documents/media, and delete your Firebase Authentication account (<code>deleteUser</code>).</li>
+        <li><strong>Email Deletion &amp; Support Request:</strong> You can also request account/data deletion at any time by emailing <a href="mailto:genti8319@gmail.com">genti8319@gmail.com</a>.</li>
         <li><strong>Uninstalling:</strong> Uninstalling the app removes all local device data (<code>android:allowBackup="false"</code>).</li>
       </ul>
     </section>
@@ -175,15 +176,15 @@
       <h2>5. Përmbledhje në Shqip (Politika e Privatësisë)</h2>
       <p>
         NoteBook 3 (<code>com.notebook3.app</code>) funksionon me parimin <strong>Offline-First</strong>, pa reklama dhe pa gjurmues.
-        Shënimet tuaja ruhen lokalisht në pajisje. Sinkronizimi në Firebase Cloud ose GitHub Gist dhe Asistenti AI përdoren vetëm kur i aktivizoni ju me dëshirën tuaj.
-        Kalendari Personal përdor vetëm orën e pajisjes (pa akses në kalendarin privat <code>READ_CALENDAR</code>) dhe mikrofoni aktivizohet vetëm kur prekni ikonën e diktimit.
-        Për fshirje të plotë të të dhënave lokalisht dhe në Cloud, përdorni <strong>Cilësimet &rarr; Fshi të gjitha të dhënat (App Reset)</strong>.
+        Shënimet tuaja ruhen lokalisht në pajisje. Asistenti AI dërgon tekstin e prompt-it (dhe audion kur përdor diktimin) te <strong>Google Gemini API</strong> (<code>generativelanguage.googleapis.com</code>) vetëm pas pëlqimit tuaj dhe vetëm kur e dërgoni vetë, me çelësin tuaj Gemini të ruajtur vetëm në pajisje (ose përmes HTTPS pa u ruajtur në server).
+        Sinkronizimi në <strong>Firebase (Auth + Firestore)</strong> ruan të dhënat nën llogarinë tuaj, dhe <strong>GitHub Gist</strong> ruan backup-in në Gist privat (me token <code>scope: gist</code> vetëm në pajisje).
+        Për fshirje të plotë të llogarisë dhe të dhënave, përdorni <strong>Cilësimet &rarr; Fshi të gjitha të dhënat (App Reset)</strong> ose shkruani te <a href="mailto:genti8319@gmail.com">genti8319@gmail.com</a>.
       </p>
     </section>
 
     <footer>
-      Publisher &amp; Legal Contact: <strong>Genti83</strong> (NoteBook 3 · <code>com.notebook3.app</code>) &nbsp;|&nbsp;
-      Support &amp; Data Deletion Requests: via Google Play Store developer contact or in-app <em>Settings &rarr; App Reset</em>.
+      Publisher &amp; Developer Contact: <strong>Genti83</strong> (<a href="mailto:genti8319@gmail.com">genti8319@gmail.com</a> · NoteBook 3 · <code>com.notebook3.app</code>) &nbsp;|&nbsp;
+      Support &amp; Data Deletion Requests: <a href="mailto:genti8319@gmail.com">genti8319@gmail.com</a> or in-app <em>Settings &rarr; App Reset</em>.
     </footer>
   </main>
 </body>

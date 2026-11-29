@@ -777,3 +777,40 @@ export async function requestPhoneDeviceSecurityVerification(lang: 'sq' | 'en' |
     };
   }
 }
+
+export async function ensureAndroidAudioPermission(): Promise<boolean> {
+  try {
+    const win: any = window;
+    const bridge = win?.NB3Device;
+    if (!bridge || typeof bridge.requestAudioPermission !== 'function') {
+      return true;
+    }
+    if (typeof bridge.hasAudioPermission === 'function' && bridge.hasAudioPermission()) {
+      return true;
+    }
+    return await new Promise<boolean>((resolve) => {
+      let settled = false;
+      const done = (granted: boolean) => {
+        if (settled) return;
+        settled = true;
+        window.removeEventListener('nb3-audio-permission', onPerm);
+        clearTimeout(timer);
+        resolve(granted);
+      };
+      const timer = setTimeout(() => {
+        done(typeof bridge.hasAudioPermission === 'function' ? Boolean(bridge.hasAudioPermission()) : false);
+      }, 30000);
+      const onPerm = (ev: Event) => {
+        const detail = (ev as CustomEvent<{ granted?: boolean }>).detail;
+        done(Boolean(detail?.granted));
+      };
+      window.addEventListener('nb3-audio-permission', onPerm);
+      const alreadyGranted = bridge.requestAudioPermission();
+      if (alreadyGranted) {
+        done(true);
+      }
+    });
+  } catch {
+    return true;
+  }
+}

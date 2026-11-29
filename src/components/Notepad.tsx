@@ -1,4 +1,5 @@
-import { getRedirectResult } from 'firebase/auth';
+import { getRedirectResult, deleteUser, reauthenticateWithCredential, reauthenticateWithPopup, GoogleAuthProvider, EmailAuthProvider } from 'firebase/auth';
+import { FirebaseAuthentication } from '@capacitor-firebase/authentication';
 import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import { 
   X, Lock, Unlock, Trash2, Edit, Plus, Search, FolderOpen, ChevronRight, 
@@ -13,7 +14,7 @@ import {
   ZoomIn, ZoomOut, AlignLeft, AlignCenter, AlignRight, Italic, Underline,
   Undo2, Redo2, Pin, Filter, ArrowUp, ArrowDown, ArrowUpDown, CopyPlus, SlidersHorizontal, Shield, ShieldCheck, Replace,
   Bell, BellRing, Fingerprint, Clock, AlarmClock, Volume2, VolumeX, ChevronLeft, CheckCircle2, Circle, Repeat, ExternalLink, ShieldAlert, Info, Music,
-  SkipBack, SkipForward, Minimize2
+  SkipBack, SkipForward, Minimize2, Flag
 } from 'lucide-react';
 import { db, auth, pauseFirestoreNetwork, resumeFirestoreNetwork, subscribeFirestoreQuotaTrip } from '../lib/firebase';
 import { 
@@ -55,6 +56,7 @@ import {
   playCalendarAlarmTone,
   stopCalendarAlarmTone,
   requestPhoneDeviceSecurityVerification,
+  ensureAndroidAudioPermission,
 } from '../utils/deviceCalendarSecurity';
 import { EL_TRANSLATIONS, translateDynamicToGreek } from '../utils/elTranslations';
 import {
@@ -663,6 +665,7 @@ function ImeSafeTextarea({
   const prevExternalRef = React.useRef(value || '');
   const lastSyncRevRef = React.useRef(syncRevision);
   const rafSizeRef = React.useRef<number | null>(null);
+  const lastWidthRef = React.useRef<number>(0);
 
   const baseLineHeight = typeof style?.lineHeight === 'number' ? style.lineHeight : (parseFloat(String(style?.lineHeight || '1.35')) || 1.35);
   const adaptiveLineHeight = autoResize && autoLineHeight && detectedLines >= 2
@@ -763,7 +766,24 @@ function ImeSafeTextarea({
 
   React.useLayoutEffect(() => {
     recalcSize();
-  }, [style?.fontSize, style?.lineHeight, adaptiveLineHeight, autoLineHeight, recalcSize]);
+  }, [autoResize, style?.fontSize, style?.fontWeight, style?.fontFamily, style?.lineHeight, adaptiveLineHeight, autoLineHeight, recalcSize]);
+
+  React.useEffect(() => {
+    if (!autoResize) return;
+    const el = textareaRef.current;
+    if (!el || typeof ResizeObserver === 'undefined') return;
+    lastWidthRef.current = el.clientWidth;
+    const ro = new ResizeObserver(() => {
+      if (!textareaRef.current) return;
+      const w = textareaRef.current.clientWidth;
+      if (Math.abs(w - lastWidthRef.current) > 1) {
+        lastWidthRef.current = w;
+        scheduleRecalcSize();
+      }
+    });
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [autoResize, scheduleRecalcSize]);
 
   const syncFromEl = (el: HTMLTextAreaElement) => {
     const nextVal = el.value;
@@ -1007,7 +1027,7 @@ const verifyPermission = async (fileHandle: any, readWrite: boolean) => {
   }
   return false;
 };
-const APP_VERSION = '1.6.2';
+const APP_VERSION = '1.6.3';
 
 const compareSemver = (remoteRaw: string, currentRaw: string): number => {
   const parse = (v: string) =>
@@ -1257,6 +1277,12 @@ export function Notepad() {
       });
       if (!res.ok) throw new Error(t("Gabim gjatë ngarkimit. Gist ID i pavlefshëm.", "Loading error. Invalid Gist ID."));
       const data = await res.json();
+      if (data?.public === true) {
+        privateVerifiedGistIdsRef.current.delete(String(gId));
+        showToast(t("⚠️ Ky Gist është PUBLIK në GitHub! Fshijeni në gist.github.com dhe sinkronizoni në një Gist të ri privat.", "⚠️ This Gist is PUBLIC on GitHub! Delete it on gist.github.com and sync to a new private Gist."));
+      } else if (data?.public === false && gId) {
+        privateVerifiedGistIdsRef.current.add(String(gId));
+      }
       const file = data.files['grid_notepad_backup.json'];
       if (!file) throw new Error(t("Skedari nuk u gjet në këtë Gist.", "File not found in this Gist."));
       
@@ -1527,6 +1553,43 @@ export function Notepad() {
   const [isGistConnecting, setIsGistConnecting] = React.useState<boolean>(false);
   const [isAuthSubmitting, setIsAuthSubmitting] = React.useState<boolean>(false);
   const toastTimerRef = React.useRef<any>(null);
+  const privateVerifiedGistIdsRef = React.useRef<Set<string>>(new Set());
+  const sanitizeGistTextValue = (val: string): { text: string; redacted: boolean } => {
+    if (!val || typeof val !== 'string') return { text: '', redacted: false };
+    if (val.startsWith('data:') || val.startsWith('__srvmedia__:') || val.startsWith('__fschunk__:')) {
+      return { text: val, redacted: false };
+    }
+    let redacted = false;
+    const cleaned = val.replace(
+      /\b(?:AQ\.[A-Za-z0-9_-]{30,}|AIza[0-9A-Za-z_-]{30,}|gh[pousr]_[A-Za-z0-9_]{20,}|github_pat_[A-Za-z0-9_]{20,}|sk-(?:proj-|live-|test-)[A-Za-z0-9_-]{20,})\b/g,
+      () => {
+        redacted = true;
+        return '[REDACTED_API_KEY_FOR_GIST_SECURITY]';
+      }
+    );
+    return { text: cleaned, redacted };
+  };
+  const sanitizeObjectForGist = (input: any): { value: any; redacted: boolean } => {
+    let redacted = false;
+    const walk = (node: any): any => {
+      if (typeof node === 'string') {
+        const res = sanitizeGistTextValue(node);
+        if (res.redacted) redacted = true;
+        return res.text;
+      }
+      if (Array.isArray(node)) return node.map(walk);
+      if (node && typeof node === 'object') {
+        const out: Record<string, any> = {};
+        for (const [k, v] of Object.entries(node)) {
+          if (/^(geminiKey|gistToken|apiKey|idToken|accessToken|pin)$/i.test(k)) continue;
+          out[k] = walk(v);
+        }
+        return out;
+      }
+      return node;
+    };
+    return { value: walk(input), redacted };
+  };
   const openGistDashboard = async (initialTab: 'lists' | 'labels' | 'notes' | 'secrets' | 'trash' = 'lists') => {
     setOnlineView('gist');
     setOnlineDashboardTab(initialTab);
@@ -1684,10 +1747,13 @@ export function Notepad() {
             textColorMode: finalTextColorMode,
             textSize: latestTextSizeRef.current,
             textWeight: latestTextWeightRef.current,
-            pin: localStorage.getItem('grid_notepad_pin') || null,
+            pin: null,
+            geminiKey: null,
             settingsUpdatedAt: getLocalSettingsUpdatedAt() || new Date().toISOString(),
             lastSyncedAt: new Date().toISOString()
           };
+          const sanitizedBackup = sanitizeObjectForGist(backupData);
+          backupData = sanitizedBackup.value;
           let content = JSON.stringify(backupData);
           if (content.length > 7500000) {
             gistSafeDocs = gistSafeDocs.map((d: any) => ({
@@ -1703,14 +1769,46 @@ export function Notepad() {
                   }))
                 : [],
             }));
-            backupData = { ...backupData, documents: gistSafeDocs };
+            backupData = sanitizeObjectForGist({ ...backupData, documents: gistSafeDocs }).value;
             content = JSON.stringify(backupData);
           }
-          const markdownSummary = buildGistMarkdownSummary(docsToBackup, finalCustomLabels, finalSecretList, finalBlueText, finalTrashItems, finalPadNotes);
+          const rawMarkdownSummary = buildGistMarkdownSummary(docsToBackup, finalCustomLabels, finalSecretList, finalBlueText, finalTrashItems, finalPadNotes);
+          const sanitizedMd = sanitizeGistTextValue(rawMarkdownSummary);
+          const markdownSummary = sanitizedMd.text;
+          const hadRedactedSecret = sanitizedBackup.redacted || sanitizedMd.redacted;
           let method = 'POST';
           let url = 'https://api.github.com/gists';
+          let migratedFromPublic = false;
           
-          const gId = gistId || localStorage.getItem('grid_notepad_gist_id');
+          let gId = (gistId || localStorage.getItem('grid_notepad_gist_id') || '').trim();
+          if (gId && !privateVerifiedGistIdsRef.current.has(gId)) {
+             try {
+                const checkRes = await fetch(`https://api.github.com/gists/${gId}`, {
+                   headers: {
+                      'Authorization': `token ${token}`,
+                      'Accept': 'application/vnd.github.v3+json'
+                   }
+                });
+                if (checkRes.ok) {
+                   const checkData = await checkRes.json();
+                   if (checkData?.public === false) {
+                      privateVerifiedGistIdsRef.current.add(gId);
+                   } else {
+                      migratedFromPublic = true;
+                      gId = '';
+                      setGistId('');
+                      localStorage.removeItem('grid_notepad_gist_id');
+                      if (githubUser?.login) {
+                         saveGistIdForUser(githubUser.login, '');
+                      }
+                   }
+                } else if (checkRes.status === 404) {
+                   gId = '';
+                   setGistId('');
+                   localStorage.removeItem('grid_notepad_gist_id');
+                }
+             } catch {}
+          }
           if (gId) {
              method = 'PATCH';
              url = `https://api.github.com/gists/${gId}`;
@@ -1733,6 +1831,9 @@ export function Notepad() {
           });
           if (!res.ok) throw new Error(t("Gabim gjatë ruajtjes në Gist. Kontrolloni Token-in.", "Error saving to Gist. Please check your token."));
           const data = await res.json();
+          if (data?.public === false && data?.id) {
+             privateVerifiedGistIdsRef.current.add(String(data.id));
+          }
           setGistId(data.id);
           setGistViewerContent(content);
           gistViewerContentRef.current = content;
@@ -1740,7 +1841,11 @@ export function Notepad() {
           saveGistIdForUser(githubUser?.login, data.id);
           localStorage.setItem('grid_notepad_gist_token', token);
           localStorage.setItem('grid_notepad_last_backup_at', new Date().toISOString());
-          if (!isSilent) showToast(t(`U ruajt në GitHub Gist privat: ${docsToBackup.length} lista, ${finalCustomLabels.length} etiketa, ${finalTrashItems.length} në kosh!`, `Saved to private GitHub Gist: ${docsToBackup.length} lists, ${finalCustomLabels.length} labels, ${finalTrashItems.length} in trash!`));
+          if (migratedFromPublic) {
+             showToast(t("⚠️ Gist-i i vjetër ishte PUBLIK dhe u zëvendësua me Gist të ri PRIVAT. Fshini Gist-in e vjetër publik te gist.github.com!", "⚠️ Legacy Gist was PUBLIC and was replaced with a new PRIVATE Gist. Delete the old public Gist on gist.github.com!"));
+          } else if (hadRedactedSecret && !isSilent) {
+             showToast(t("🛡️ Çelësat API u fshehën automatikisht nga Gist për siguri (mbeten të ruajtur lokalisht).", "🛡️ API keys were automatically redacted from Gist for security (kept safely on your device)."));
+          } else if (!isSilent) showToast(t(`U ruajt në GitHub Gist privat: ${docsToBackup.length} lista, ${finalCustomLabels.length} etiketa, ${finalTrashItems.length} në kosh!`, `Saved to private GitHub Gist: ${docsToBackup.length} lists, ${finalCustomLabels.length} labels, ${finalTrashItems.length} in trash!`));
           return true;
       } catch (err: any) {
           if (!isSilent) showToast(err.message);
@@ -1853,9 +1958,7 @@ export function Notepad() {
                 localStorage.setItem('grid_notepad_pads_v1', JSON.stringify(mergedPads));
               } catch {}
             }
-            if (parsedData.pin && !localStorage.getItem('grid_notepad_pin')) {
-              localStorage.setItem('grid_notepad_pin', parsedData.pin);
-            }
+            // Local device PIN and Gemini Key remain device-only and are never restored from Gist
             if (parsedData.settingsUpdatedAt) {
               localStorage.setItem('grid_notepad_settings_updated_at', parsedData.settingsUpdatedAt);
             }
@@ -1920,7 +2023,7 @@ export function Notepad() {
     tab: 'info' | 'privacy' | 'permissions' | 'playstore';
   }>({ isOpen: false, tab: 'info' });
 
-  // Cloud / Gist Terms & Privacy Consent Gate (Google Play & GitHub Policy compliance)
+  // Cloud / Gist / AI Assistant Terms & Privacy Consent Gate (Google Play, GitHub, Firebase & Gemini compliance)
   const [cloudTermsAccepted, setCloudTermsAccepted] = React.useState<boolean>(() => {
     try {
       return localStorage.getItem('grid_notepad_cloud_terms_accepted_v1') === 'true';
@@ -1930,15 +2033,25 @@ export function Notepad() {
   });
   const cloudTermsAcceptedRef = React.useRef<boolean>(cloudTermsAccepted);
   cloudTermsAcceptedRef.current = cloudTermsAccepted;
+  const [aiTermsAccepted, setAiTermsAccepted] = React.useState<boolean>(() => {
+    try {
+      return localStorage.getItem('grid_notepad_ai_terms_accepted_v1') === 'true';
+    } catch {
+      return false;
+    }
+  });
+  const aiTermsAcceptedRef = React.useRef<boolean>(aiTermsAccepted);
+  aiTermsAcceptedRef.current = aiTermsAccepted;
   const [cloudConsentModal, setCloudConsentModal] = React.useState<{
     isOpen: boolean;
-    provider: 'firebase' | 'gist' | null;
+    provider: 'firebase' | 'gist' | 'ai' | null;
     acceptedCheckbox: boolean;
     onAccept: (() => void) | null;
   }>({ isOpen: false, provider: null, acceptedCheckbox: true, onAccept: null });
 
-  const requireCloudTermsConsent = (provider: 'firebase' | 'gist', onApproved: () => void): boolean => {
-    if (cloudTermsAcceptedRef.current) {
+  const requireCloudTermsConsent = (provider: 'firebase' | 'gist' | 'ai', onApproved: () => void): boolean => {
+    const alreadyAccepted = provider === 'ai' ? aiTermsAcceptedRef.current : cloudTermsAcceptedRef.current;
+    if (alreadyAccepted) {
       onApproved();
       return true;
     }
@@ -4000,14 +4113,7 @@ const handleSaveLabelModal = () => {
         if (typeof remote.textWeight === 'number' && remoteIsNewer) {
            mergedTextWeight = remote.textWeight;
         }
-        // Firebase & GitHub Gist have completely independent users: never import Gist credentials from Firebase
-        if (remote.pin && !localStorage.getItem('grid_notepad_pin')) {
-           localStorage.setItem('grid_notepad_pin', remote.pin);
-        }
-        if (remote.geminiKey && !userGeminiKey) {
-           setUserGeminiKey(remote.geminiKey);
-           localStorage.setItem('grid_notepad_gemini_key', remote.geminiKey);
-        }
+        // Firebase, GitHub Gist, PIN, and Gemini API Key remain strictly device/user-local: never import sensitive credentials from Cloud
      };
 
      applyRemoteSettings(cloudData);
@@ -4255,8 +4361,6 @@ const handleSaveLabelModal = () => {
            if (cleanKey && v) cleanHighlights[cleanKey] = true;
         });
      }
-     const rawPin = localStorage.getItem('grid_notepad_pin') || null;
-     const rawGeminiKey = userGeminiKey || localStorage.getItem('grid_notepad_gemini_key') || null;
      let safePads: any[] = [];
      try {
         safePads = (Array.isArray(latestPadNotesRef.current) ? latestPadNotesRef.current : []).slice(0, 500).map((p: any) => ({
@@ -4283,10 +4387,10 @@ const handleSaveLabelModal = () => {
         textColorMode: textColorModeVal || 'default',
         textSize: Number.isFinite(latestTextSizeRef.current) ? latestTextSizeRef.current : (Number.isFinite(textSize) ? textSize : 12),
         textWeight: Number.isFinite(latestTextWeightRef.current) ? latestTextWeightRef.current : (Number.isFinite(textWeight) ? textWeight : 400),
-        pin: rawPin ? String(rawPin).slice(0, 100) : null,
+        pin: null,
         gistToken: null,
         gistId: null,
-        geminiKey: rawGeminiKey ? String(rawGeminiKey).slice(0, 200) : null,
+        geminiKey: null,
         settingsUpdatedAt: getLocalSettingsUpdatedAt() || new Date().toISOString()
      });
      let payload = buildPayload(safeTrash, safeSecrets, safePads);
@@ -4711,10 +4815,10 @@ const handleSaveLabelModal = () => {
   const getApiEndpoints = (path: string): string[] => {
      const savedCustomServer = (localStorage.getItem('grid_notepad_custom_server') || '').trim();
      const customEndpoint = savedCustomServer ? `${savedCustomServer.replace(/\/$/, '')}${path}` : '';
+     const configuredApiBase = ((import.meta as any).env?.VITE_API_BASE_URL || '').trim().replace(/\/$/, '');
+     const envEndpoint = configuredApiBase ? `${configuredApiBase}${path}` : '';
      if (Capacitor.isNativePlatform()) {
-        const devOrigin = `https://ais-dev-dva77knoqcna5xt4l6qx7i-4359193177.europe-west1.run.app${path}`;
-        const preOrigin = `https://ais-pre-dva77knoqcna5xt4l6qx7i-4359193177.europe-west1.run.app${path}`;
-        return Array.from(new Set([customEndpoint, preOrigin, devOrigin].filter(Boolean)));
+        return Array.from(new Set([customEndpoint, envEndpoint].filter(Boolean)));
      }
      const currentOrigin = typeof window !== 'undefined' && window.location && window.location.origin && window.location.origin.startsWith('http')
        ? window.location.origin
@@ -4900,7 +5004,7 @@ const handleSaveLabelModal = () => {
   const audioChunksRef = useRef<BlobPart[]>([]);
   const [listeningCell, setListeningCell] = useState<{rIndex: number, colKey: string} | null>(null);
   const recognitionRef = useRef<any>(null);
-  const toggleVoiceRecording = (rIndex: number, colKey: string) => {
+  const toggleVoiceRecording = async (rIndex: number, colKey: string) => {
      if (listeningCell && listeningCell.rIndex === rIndex && listeningCell.colKey === colKey) {
         // Stop listening
         if (recognitionRef.current) recognitionRef.current.stop();
@@ -4909,6 +5013,11 @@ const handleSaveLabelModal = () => {
         return;
      }
      if (recognitionRef.current) recognitionRef.current.stop();
+     const audioPermOk = await ensureAndroidAudioPermission();
+     if (!audioPermOk) {
+        showToast(t("Ju lutem lejoni përdorimin e mikrofonit te Cilësimet e pajisjes.", "Please allow microphone permission in device settings."));
+        return;
+     }
      const SpeechRecognition = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
      if (!SpeechRecognition) {
         showToast(t("Shfletuesi juaj nuk e suporton Voice-to-Text.", "Your browser does not support Voice-to-Text."));
@@ -4954,7 +5063,7 @@ const handleSaveLabelModal = () => {
   };
   const [listeningModal, setListeningModal] = useState(false);
   const recognitionModalRef = useRef<any>(null);
-  const toggleModalVoiceRecording = () => {
+  const toggleModalVoiceRecording = async () => {
      if (listeningModal) {
         if (recognitionModalRef.current) recognitionModalRef.current.stop();
         setListeningModal(false);
@@ -4962,6 +5071,11 @@ const handleSaveLabelModal = () => {
         return;
      }
      if (recognitionModalRef.current) recognitionModalRef.current.stop();
+     const audioPermOk = await ensureAndroidAudioPermission();
+     if (!audioPermOk) {
+        showToast(t("Ju lutem lejoni përdorimin e mikrofonit te Cilësimet e pajisjes.", "Please allow microphone permission in device settings."));
+        return;
+     }
      const SpeechRecognition = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
      if (!SpeechRecognition) {
         showToast(t("Shfletuesi juaj nuk e suporton Voice-to-Text.", "Your browser does not support Voice-to-Text."));
@@ -4998,9 +5112,15 @@ const handleSaveLabelModal = () => {
      setListeningModal(true);
      showToast(t("Po dëgjojmë... Flisni tani.", "Listening... Speak now."));
   };
-  const askAi = async (overridePrompt?: string) => {
+  const askAi = async (overridePrompt?: string, options?: { skipAiConsent?: boolean }) => {
     const promptText = typeof overridePrompt === 'string' ? overridePrompt : aiChatInput;
-    if (!promptText.trim()) return;
+    if (!promptText.trim() && !aiChatImage && !aiChatAudio) return;
+    if (!options?.skipAiConsent && !aiTermsAcceptedRef.current) {
+       requireCloudTermsConsent('ai', () => {
+          askAi(promptText, { skipAiConsent: true });
+       });
+       return;
+    }
     setIsAiThinking(true);
     setAiChatResponse('');
     setAiGeneratedPdfReport(null);
@@ -5162,7 +5282,7 @@ Kthe VETËM JSON të vlefshëm pa koodblock markdown!`;
                    responseMimeType: 'application/json'
                 }
              };
-             const candidateModels = ['gemini-4-hydrogen', 'gemini-3.1-flash-lite'];
+             const candidateModels = ['gemini-4-hydrogen', 'gemini-3.1-flash-lite', 'gemini-2.5-flash'];
              if (!data) {
                 for (const modelName of candidateModels) {
                 try {
@@ -5269,6 +5389,11 @@ Kthe VETËM JSON të vlefshëm pa koodblock markdown!`;
   };
   const startRecordingAiAudio = async () => {
     try {
+        const audioPermOk = await ensureAndroidAudioPermission();
+        if (!audioPermOk) {
+            showToast(t("Ju lutem lejoni përdorimin e mikrofonit te Cilësimet e pajisjes.", "Please allow microphone permission in device settings."));
+            return;
+        }
         const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
         const mediaRecorder = new MediaRecorder(stream);
         mediaRecorderRef.current = mediaRecorder;
@@ -6023,10 +6148,10 @@ const exportChatResponseToPdf = async () => {
       textSize: finalTextSize,
       textWeight: finalTextWeight,
       settingsUpdatedAt: getLocalSettingsUpdatedAt() || new Date().toISOString(),
-      pin: localStorage.getItem('grid_notepad_pin') || null,
+      pin: null,
       gistToken: null,
       gistId: null,
-      geminiKey: userGeminiKey || localStorage.getItem('grid_notepad_gemini_key') || null
+      geminiKey: null
     };
     let serverSuccess = false;
     let firestoreSuccess = false;
@@ -6888,14 +7013,7 @@ const exportChatResponseToPdf = async () => {
          if (s.settingsUpdatedAt) {
             localStorage.setItem(SETTINGS_UPDATED_AT_KEY, s.settingsUpdatedAt);
          }
-         if (s.pin) {
-            localStorage.setItem('grid_notepad_pin', s.pin);
-         }
-         // Firebase & GitHub Gist use separate independent user accounts
-         if (s.geminiKey && !userGeminiKey) {
-            setUserGeminiKey(s.geminiKey);
-            localStorage.setItem('grid_notepad_gemini_key', s.geminiKey);
-         }
+         // PIN and Gemini API Key remain stored exclusively on this device
       };
       applyLocalSetting(loadedData);
       applyLocalSetting(fsRemote.settings);
@@ -7301,13 +7419,6 @@ const exportChatResponseToPdf = async () => {
                      latestSecretListRef.current = data.secretList;
                      localStorage.setItem('grid_notepad_secret_list', JSON.stringify(data.secretList));
                   }
-                  if (data.pin) {
-                     localStorage.setItem('grid_notepad_pin', data.pin);
-                  }
-                  if (data.geminiKey) {
-                     setUserGeminiKey(data.geminiKey);
-                     localStorage.setItem('grid_notepad_gemini_key', data.geminiKey);
-                  }
                   if (Array.isArray(data.customLabels)) {
                      const nextLbls = remoteTime > localTime || latestCustomLabelsRef.current.length === 0
                         ? mergeAllLabels(data.customLabels, [], latestDocsRef.current)
@@ -7626,27 +7737,37 @@ const exportChatResponseToPdf = async () => {
               setGistId('');
               localStorage.removeItem('grid_notepad_gist_id');
           }
-          if (!activeGistId) {
-              try {
-                  const gistsRes = await fetch('https://api.github.com/gists?per_page=30', {
-                      headers: {
-                          'Authorization': `token ${cleanToken}`,
-                          'Accept': 'application/vnd.github.v3+json'
+          try {
+              const gistsRes = await fetch('https://api.github.com/gists?per_page=50', {
+                  headers: {
+                      'Authorization': `token ${cleanToken}`,
+                      'Accept': 'application/vnd.github.v3+json'
+                  }
+              });
+              if (gistsRes.ok) {
+                  const gistsList = await gistsRes.json();
+                  if (Array.isArray(gistsList)) {
+                      // Strictly exclude any public Gist (public !== false) to prevent credential or secret exposure
+                      if (activeGistId) {
+                          const matchedSaved = gistsList.find((g: any) => g?.id === activeGistId);
+                          if (matchedSaved && matchedSaved.public !== false) {
+                              activeGistId = '';
+                              setGistId('');
+                              localStorage.removeItem('grid_notepad_gist_id');
+                              saveGistIdForUser(ghUser.login, '');
+                          }
                       }
-                  });
-                  if (gistsRes.ok) {
-                      const gistsList = await gistsRes.json();
-                      if (Array.isArray(gistsList)) {
+                      if (!activeGistId) {
                           const existingPrivateNb3 = gistsList.find(
                               (g: any) => g?.public === false && g?.files && g.files['grid_notepad_backup.json']
-                          ) || gistsList.find((g: any) => g?.files && g.files['grid_notepad_backup.json']);
+                          );
                           if (existingPrivateNb3?.id) {
                               activeGistId = existingPrivateNb3.id;
                           }
                       }
                   }
-              } catch {}
-          }
+              }
+          } catch {}
           if (activeGistId) {
               setGistId(activeGistId);
               localStorage.setItem('grid_notepad_gist_id', activeGistId);
@@ -11495,6 +11616,13 @@ const exportChatResponseToPdf = async () => {
                     localStorage.removeItem('grid_notepad_pads_v1');
                     localStorage.removeItem(TRASH_ITEMS_KEY);
                     localStorage.removeItem(PENDING_TRASH_DELETES_KEY);
+                    localStorage.removeItem('grid_notepad_gist_token');
+                    localStorage.removeItem('grid_notepad_gist_id');
+                    localStorage.removeItem('grid_notepad_github_user');
+                    localStorage.removeItem('grid_notepad_gist_ids_by_user');
+                    localStorage.removeItem('grid_notepad_gemini_key');
+                    localStorage.removeItem('grid_notepad_cloud_terms_accepted_v1');
+                    localStorage.removeItem('grid_notepad_ai_terms_accepted_v1');
                     
                     setDocuments([]);
                     latestDocsRef.current = [];
@@ -11515,9 +11643,111 @@ const exportChatResponseToPdf = async () => {
                     latestTrashItemsRef.current = [];
                     setOnlineTrashItems([]);
                     setCloudDocs([]);
+                    setGistToken('');
+                    setTempGistToken('');
+                    setGistId('');
+                    setGithubUser(null);
+                    setGistViewerContent(null);
+                    setUserGeminiKey('');
+                    setCloudTermsAccepted(false);
+                    setAiTermsAccepted(false);
                     markSettingsUpdated();
                     markPendingSync(delIds);
                     await syncWithGoogleCloud([], true, '', [], [], delIds, 'default', [], {});
+
+                    const currentAuthUser = auth.currentUser;
+                    if (currentAuthUser) {
+                       const delToken = await currentAuthUser.getIdToken(true).catch(() => null);
+                       if (delToken) {
+                          for (const ep of getApiEndpoints('/api/cloud/account')) {
+                             try {
+                                const srvDel = await fetch(ep, {
+                                   method: 'DELETE',
+                                   headers: { 'Authorization': `Bearer ${delToken}` },
+                                });
+                                if (srvDel.ok) break;
+                             } catch {}
+                          }
+                       }
+                       const ownerCandidates = Array.from(new Set([
+                          currentAuthUser.uid,
+                          currentAuthUser.email,
+                          currentAuthUser.email ? currentAuthUser.email.toLowerCase() : null,
+                          getActiveUid()
+                       ].filter((v): v is string => Boolean(v))));
+                       try {
+                          await resumeFirestoreNetwork();
+                          for (const ownerKey of ownerCandidates) {
+                             try {
+                                const docsSnap = await getDocs(query(collection(db, 'documents'), where('userId', '==', ownerKey)));
+                                for (const dSnap of docsSnap.docs) {
+                                   await deleteDoc(dSnap.ref).catch(() => {});
+                                }
+                             } catch {}
+                             try {
+                                const chunksSnap = await getDocs(query(collection(db, 'media_chunks'), where('userId', '==', ownerKey)));
+                                for (const cSnap of chunksSnap.docs) {
+                                   await deleteDoc(cSnap.ref).catch(() => {});
+                                }
+                             } catch {}
+                             try {
+                                await deleteDoc(doc(db, 'settings', ownerKey));
+                             } catch {}
+                          }
+                       } catch (fsErr) {
+                          console.warn('Firestore cleanup during account deletion:', fsErr);
+                       }
+
+                       let accountDeleted = false;
+                       try {
+                          await deleteUser(currentAuthUser);
+                          accountDeleted = true;
+                       } catch (delErr: any) {
+                          if (delErr?.code === 'auth/requires-recent-login') {
+                             try {
+                                const savedPwd = localStorage.getItem('grid_notepad_saved_pwd') || localStorage.getItem('grid_notepad_guest_pwd') || '';
+                                const hasPasswordProvider = currentAuthUser.providerData?.some((p) => p?.providerId === 'password');
+                                if (hasPasswordProvider && currentAuthUser.email && savedPwd) {
+                                   const emailCred = EmailAuthProvider.credential(currentAuthUser.email, savedPwd);
+                                   await reauthenticateWithCredential(currentAuthUser, emailCred);
+                                   await deleteUser(currentAuthUser);
+                                   accountDeleted = true;
+                                } else if (Capacitor.isNativePlatform()) {
+                                   const natRes = await FirebaseAuthentication.signInWithGoogle();
+                                   if (natRes?.credential?.idToken) {
+                                      const cred = GoogleAuthProvider.credential(natRes.credential.idToken);
+                                      await reauthenticateWithCredential(currentAuthUser, cred);
+                                      await deleteUser(currentAuthUser);
+                                      accountDeleted = true;
+                                   }
+                                } else {
+                                   const provider = new GoogleAuthProvider();
+                                   await reauthenticateWithPopup(currentAuthUser, provider);
+                                   await deleteUser(currentAuthUser);
+                                   accountDeleted = true;
+                                }
+                             } catch (reauthErr) {
+                                console.warn('Re-authentication for account deletion failed:', reauthErr);
+                             }
+                          } else {
+                             console.warn('Firebase deleteUser error:', delErr);
+                          }
+                       }
+
+                       localStorage.removeItem('grid_notepad_saved_email');
+                       localStorage.removeItem('grid_notepad_saved_pwd');
+                       localStorage.removeItem('grid_notepad_guest_email');
+                       localStorage.removeItem('grid_notepad_guest_pwd');
+                       localStorage.removeItem('grid_notepad_logged_in_provider');
+
+                       if (accountDeleted) {
+                          showToast(t('Llogaria Firebase dhe të gjitha të dhënat u fshinë përgjithmonë.', 'Firebase account and all data permanently deleted.'));
+                       } else {
+                          showToast(t('Të dhënat u fshinë. Për fshirjen përfundimtare të llogarisë Firebase, rikyçuni dhe përsërisni App Reset.', 'Data deleted. Please sign in again and repeat App Reset to finalize Firebase account deletion.'));
+                       }
+                       return;
+                    }
+
                     showToast(t('Të gjitha të dhënat u fshinë nga pajisja dhe Cloud.', 'All data deleted from device and Cloud.'));
                 }
             });
@@ -12934,6 +13164,11 @@ const exportChatResponseToPdf = async () => {
                              placeholder="••••••••"
                              value={password}
                              onChange={(e) => setPassword(e.target.value)}
+                             onKeyDown={(e) => {
+                                if (e.key === 'Enter') {
+                                   handleEmailAuth(e, 'login');
+                                }
+                             }}
                              className={`w-full px-3 py-2 rounded-lg border text-xs outline-none focus:border-accent-500 transition-colors ${
                                 isDark ? "bg-zinc-900 border-zinc-800 text-white" : "bg-white border-zinc-300 text-zinc-900"
                              }`}
@@ -12946,28 +13181,19 @@ const exportChatResponseToPdf = async () => {
                        )}
                        <div className="flex gap-2">
                           <button
-                             onClick={async () => {
-                                try {
-                                   await hookEmailLogin(email, password);
-                                   showToast(t("U kyçët me sukses!", "Signed in successfully!"));
-                                } catch (e: any) {
-                                   setAuthError({ code: 'login-failed', message: e.message, provider: 'email' });
-                                }
-                             }}
-                             className="flex-1 py-2 bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold rounded-lg transition-colors"
+                             type="button"
+                             disabled={isAuthSubmitting}
+                             onClick={(e) => handleEmailAuth(e, 'login')}
+                             className="flex-1 py-2 bg-emerald-600 hover:bg-emerald-500 disabled:opacity-60 text-white text-xs font-bold rounded-lg transition-colors flex items-center justify-center gap-1.5"
                           >
+                             {isAuthSubmitting && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
                              {t('Hyr', 'Sign In')}
                           </button>
                           <button
-                             onClick={async () => {
-                                try {
-                                   await hookEmailRegister(email, password);
-                                   showToast(t("U regjistruat dhe u kyçët me sukses!", "Registered and signed in successfully!"));
-                                } catch (e: any) {
-                                   setAuthError({ code: 'register-failed', message: e.message, provider: 'email' });
-                                }
-                             }}
-                             className="flex-1 py-2 bg-zinc-600 hover:bg-zinc-500 text-white text-xs font-bold rounded-lg transition-colors border dark:border-zinc-700"
+                             type="button"
+                             disabled={isAuthSubmitting}
+                             onClick={(e) => handleEmailAuth(e, 'signup')}
+                             className="flex-1 py-2 bg-zinc-600 hover:bg-zinc-500 disabled:opacity-60 text-white text-xs font-bold rounded-lg transition-colors border dark:border-zinc-700"
                           >
                              {t('Regjistrohu', 'Sign Up')}
                           </button>
@@ -13401,15 +13627,26 @@ const exportChatResponseToPdf = async () => {
                                 )}
                              </div>
                           )}
+                          {(() => {
+                             const onlineHeaders = selectedOnlineDoc.headers || [];
+                             const onlineTotalColsW = onlineHeaders.reduce((acc, _, idx) => acc + (selectedOnlineDoc.columnWidths?.[idx] || 160), 0);
+                             const resolvedFamily = textFontFamily === 'mono'
+                               ? 'ui-monospace, SFMono-Regular, Menlo, monospace'
+                               : textFontFamily === 'serif'
+                                 ? 'Georgia, Cambria, "Times New Roman", serif'
+                                 : 'inherit';
+                             return (
                           <div className="overflow-x-auto w-full">
-                             <div style={{ minWidth: `${Math.max(820, (selectedOnlineDoc?.headers?.length || 3) * 150 + 160)}px` }} className={`border rounded-xl overflow-hidden ${isDark ? "border-zinc-800" : "border-zinc-200"}`}>
+                             <div style={{ minWidth: `${Math.max(760, onlineTotalColsW + 176)}px` }} className={`border rounded-xl overflow-hidden ${isDark ? "border-zinc-800" : "border-zinc-200"}`}>
                                 {/* GRID HEADERS */}
                              <div className={`flex border-b min-h-[34px] items-center shrink-0 ${isDark ? "bg-zinc-900/80 border-zinc-800 text-zinc-300" : "bg-zinc-50 border-zinc-200 text-zinc-700"}`}>
                                 <div className="w-12 shrink-0 border-r border-zinc-800/20 dark:border-zinc-200/10 flex items-center justify-center text-[10px] font-bold font-mono">
                                    NR
                                 </div>
-                                {selectedOnlineDoc.headers?.map((h, hIdx) => (
-                                   <div key={hIdx} className="flex-1 border-r border-zinc-800/20 dark:border-zinc-200/10 p-1.5 text-center text-xs font-bold">
+                                {onlineHeaders.map((h, hIdx) => {
+                                   const colW = selectedOnlineDoc.columnWidths?.[hIdx] || 160;
+                                   return (
+                                   <div key={hIdx} style={{ flex: `${colW} 0 ${colW}px`, minWidth: colW }} className="min-w-0 border-r border-zinc-800/20 dark:border-zinc-200/10 p-1.5 text-center text-xs font-bold">
                                       {isOnlineEditing ? (
                                          <ImeSafeInput 
                                             type="text"
@@ -13420,10 +13657,11 @@ const exportChatResponseToPdf = async () => {
                                             }`}
                                          />
                                       ) : (
-                                         <span>{h}</span>
+                                         <span className="block truncate">{h}</span>
                                       )}
                                    </div>
-                                ))}
+                                   );
+                                })}
                                 <div className="w-28 sm:w-32 shrink-0 border-l border-zinc-800/20 dark:border-zinc-200/10 flex items-center justify-center text-[10px] font-bold uppercase">
                                    {t('MEDIA', 'MEDIA', 'ΜΕΣΑ')}
                                 </div>
@@ -13466,7 +13704,7 @@ const exportChatResponseToPdf = async () => {
                                                handleOnlineRowStatusChange(rIdx, nextStatus);
                                             }
                                          }}
-                                         className={`w-12 shrink-0 border-r flex items-center justify-center text-xs font-mono font-bold py-1 select-none transition-colors ${
+                                         className={`w-12 shrink-0 border-r flex items-center justify-center text-xs font-mono tabular-nums font-bold py-1 select-none transition-colors ${
                                             isOnlineEditing ? "cursor-pointer hover:bg-accent-500/10 hover:text-accent-500" : ""
                                          } ${
                                             isRowSelected ? "ring-2 ring-inset ring-accent-500 " : ""
@@ -13484,11 +13722,27 @@ const exportChatResponseToPdf = async () => {
                                          {rIdx + 1}
                                       </div>
                                       {/* Row cells */}
-                                      {selectedOnlineDoc.headers?.map((_, hIdx) => {
+                                      {onlineHeaders.map((_, hIdx) => {
+                                         const colW = selectedOnlineDoc.columnWidths?.[hIdx] || 160;
                                          const colKey = `col${hIdx+1}`;
-                                         const cellVal = r[colKey] || '';
+                                         const cellVal = String(r[colKey] || '');
+                                         const charsPerLine = Math.max(10, Math.floor((colW - 18) / Math.max(6, (textSize || 12) * 0.56)));
+                                         const estViewLines = cellVal
+                                            ? Math.max(
+                                                 cellVal.split('\n').length,
+                                                 cellVal.split('\n').reduce((acc, ln) => acc + Math.max(1, Math.ceil(ln.length / charsPerLine)), 0)
+                                              )
+                                            : 1;
+                                         const baseLH = textLineHeight || 1.3;
+                                         const viewAdaptiveLH = autoLineHeight && estViewLines >= 2
+                                            ? Math.max(baseLH, estViewLines >= 3 ? 1.48 : 1.4)
+                                            : baseLH;
                                          return (
-                                             <div key={hIdx} className="flex-1 border-r border-zinc-200/20 dark:border-zinc-800/20 p-1 flex flex-col justify-center">
+                                             <div
+                                                key={hIdx}
+                                                style={{ flex: `${colW} 0 ${colW}px`, minWidth: colW }}
+                                                className={`min-w-0 border-r border-zinc-200/20 dark:border-zinc-800/20 ${cellDensity === 'compact' ? 'p-0.5' : cellDensity === 'spacious' ? 'p-1.5' : 'p-1'} flex flex-col justify-center`}
+                                             >
                                                {isOnlineEditing ? (
                                                   <ImeSafeTextarea
                                                      rows={1}
@@ -13497,7 +13751,7 @@ const exportChatResponseToPdf = async () => {
                                                      value={cellVal}
                                                      onFocus={() => setOnlineSelectedRowIdx(rIdx)}
                                                      onChangeValue={(val) => handleOnlineCellChange(rIdx, colKey, val)}
-                                                     className={`w-full flex-1 ${cellDensity === 'compact' ? 'min-h-[26px]' : cellDensity === 'spacious' ? 'min-h-[48px]' : 'min-h-[38px]'} bg-transparent px-1.5 py-1.5 resize-none outline-none focus:bg-zinc-500/5 focus:border-accent-500/30 border border-transparent rounded overflow-hidden ${
+                                                     className={`w-full flex-1 ${cellDensity === 'compact' ? 'min-h-[26px] py-1' : cellDensity === 'spacious' ? 'min-h-[48px] py-2' : 'min-h-[38px] py-1.5'} bg-transparent px-2 resize-none outline-none focus:bg-zinc-500/5 focus:border-accent-500/30 border border-transparent rounded overflow-hidden ${
                                                         r.status === 'x' ? "line-through text-red-400"
                                                         : r.status === 'blue' ? "text-blue-400 font-semibold"
                                                         : r.status === 'yellow' ? "text-yellow-500 font-semibold"
@@ -13506,13 +13760,20 @@ const exportChatResponseToPdf = async () => {
                                                      }`}
                                                      style={{
                                                         fontSize: `${textSize || 12}px`,
-                                                        lineHeight: textLineHeight || 1.3,
+                                                        fontWeight: textWeight || 400,
+                                                        fontFamily: resolvedFamily,
+                                                        textAlign,
+                                                        fontStyle: textItalic ? 'italic' : 'normal',
+                                                        textDecoration: r.status === 'x' ? undefined : (textUnderline ? 'underline' : undefined),
+                                                        letterSpacing: textLetterSpacing ? `${textLetterSpacing}px` : undefined,
+                                                        fontVariantNumeric: textTabularNums ? 'tabular-nums' : undefined,
+                                                        lineHeight: baseLH,
                                                         ...(customTextColor ? { color: customTextColor } : {}),
                                                      }}
                                                   />
                                                ) : (
-                                                  <span
-                                                     className={`px-1.5 py-1 block break-words whitespace-pre-wrap ${
+                                                  <div
+                                                     className={`w-full min-w-0 px-2 ${cellDensity === 'compact' ? 'py-1' : cellDensity === 'spacious' ? 'py-2' : 'py-1.5'} break-words [overflow-wrap:anywhere] whitespace-pre-wrap ${
                                                         r.status === 'x' ? "line-through text-red-500/70" 
                                                         : r.status === 'blue' ? "text-blue-500 font-semibold"
                                                         : r.status === 'yellow' ? "text-yellow-600 dark:text-yellow-400 font-semibold"
@@ -13521,12 +13782,19 @@ const exportChatResponseToPdf = async () => {
                                                      }`}
                                                      style={{
                                                         fontSize: `${textSize || 12}px`,
-                                                        lineHeight: textLineHeight || 1.3,
+                                                        fontWeight: textWeight || 400,
+                                                        fontFamily: resolvedFamily,
+                                                        textAlign,
+                                                        fontStyle: textItalic ? 'italic' : 'normal',
+                                                        textDecoration: r.status === 'x' ? undefined : (textUnderline ? 'underline' : undefined),
+                                                        letterSpacing: textLetterSpacing ? `${textLetterSpacing}px` : undefined,
+                                                        fontVariantNumeric: textTabularNums ? 'tabular-nums' : undefined,
+                                                        lineHeight: viewAdaptiveLH,
                                                         ...(customTextColor ? { color: customTextColor } : {}),
                                                      }}
                                                   >
                                                      {cellVal}
-                                                  </span>
+                                                  </div>
                                                )}
                                             </div>
                                          );
@@ -13684,6 +13952,8 @@ const exportChatResponseToPdf = async () => {
                              </div>
                           </div>
                        </div>
+                            );
+                         })()}
                         </div>
                      </div>
                   )}
@@ -18301,13 +18571,10 @@ const exportChatResponseToPdf = async () => {
                             localStorage.setItem(SETTINGS_UPDATED_AT_KEY, new Date().toISOString());
                             if (cleanedKey) {
                                localStorage.setItem('grid_notepad_gemini_key', cleanedKey);
-                               showToast(t("🔑 Gemini API Key u ruajt dhe po sinkronizohet!", "🔑 Gemini API Key saved and syncing!"));
+                               showToast(t("🔑 Çelësi Gemini API u ruajt lokalisht në pajisjen tuaj (nuk ngarkohet në Cloud).", "🔑 Gemini API Key saved locally on your device (never uploaded to Cloud)."));
                             } else {
                                localStorage.removeItem('grid_notepad_gemini_key');
                                showToast(t("Çelësi u fshi.", "Key removed."));
-                            }
-                            if (auth.currentUser) {
-                               syncWithGoogleCloud(latestDocsRef.current, true);
                             }
                             setShowKeyConfig(false);
                          }}
@@ -18381,7 +18648,17 @@ const exportChatResponseToPdf = async () => {
                               <Sparkles className="w-3.5 h-3.5" /> {aiGeneratedPdfReport ? t('Shkarko Raportin PDF', 'Download PDF Report') : t('Plan si PDF', 'Plan as PDF')}
                            </button>
                            
-                           <div className="flex items-center gap-1">
+                           <div className="flex items-center gap-1 flex-wrap">
+                              <a
+                                 href={`mailto:genti8319@gmail.com?subject=${encodeURIComponent(`NoteBook 3 v${APP_VERSION} AI Feedback / Report`)}&body=${encodeURIComponent(`AI Response Feedback / Report:\n\n---\n${String(aiChatResponse || '').slice(0, 600)}\n---\n\nDetails:\n`)}`}
+                                 onClick={() => showToast(t('Po hapet raportimi / feedback me email...', 'Opening feedback / report email...'))}
+                                 className={`h-8 px-2.5 rounded-lg border font-bold text-[11px] flex items-center gap-1 active:scale-95 transition-all ${
+                                    isDark ? 'bg-zinc-800 hover:bg-zinc-700 border-zinc-700 text-amber-400' : 'bg-white hover:bg-amber-50 border-zinc-300 text-amber-700'
+                                 }`}
+                                 title={t('Raporto përgjigjen e AI / Dërgo Feedback', 'Report AI response / Send Feedback')}
+                              >
+                                 <Flag className="w-3 h-3" /> {t('Raporto / Feedback', 'Report / Feedback')}
+                              </a>
                               <button
                                  type="button"
                                  onClick={exportPdf}
@@ -21287,19 +21564,20 @@ const exportChatResponseToPdf = async () => {
                            </h4>
                            <ul className={`list-disc pl-4 space-y-1.5 ${isDark ? 'text-zinc-300' : 'text-zinc-600'}`}>
                               <li>{t('Të dhënat tuaja ruhen lokalisht në pajisje (Offline-First) dhe nuk shiten, nuk jepen me qira dhe nuk shpërndahen me palë të treta apo rrjete reklamash.', 'Your notes are stored locally on your device (Offline-First) and are never sold, rented, or shared with third-party advertisers.')}</li>
-                              <li>{t('Kyçat e aplikacionit (PIN, Firebase, Gist Token) mbrohen me verifikim sigurie të telefonit (PIN / Gjurmë / Pattern) para shfaqjes në Show View.', 'App credentials (PIN, Firebase, Gist Token) are gated behind OS phone security (PIN / Biometrics / Pattern) before display in Show View.')}</li>
-                              <li>{t('Kalendari Personal përdor orën e pajisjes me privatësi 100%: nuk lexon ngjarjet e telefonit (pa READ_CALENDAR) dhe nuk lidhet me Google Calendar.', 'The Personal Calendar syncs with your device clock privately: it never reads private OS calendar events (no READ_CALENDAR) and never connects to Google Calendar.')}</li>
-                              <li>{t('Sinkronizimi me Firebase Cloud ose GitHub Gist aktivizohet vetëm kur përdoruesi zgjedh t’i lidhë llogaritë e veta me iniciativë të tij.', 'Firebase Cloud and GitHub Gist sync only run when explicitly activated by the user with their own credentials.')}</li>
-                              <li>{t('E Drejta e Fshirjes së të Dhënave (Data Deletion): Përdoruesi ka kontroll të plotë për të fshirë çdo shënim individual, listën në Kosh, kopjet Cloud/Gist ose të gjithë memorien e aplikacionit direkt nga Cilësimet -> Fshi të gjitha të dhënat (App Reset).', 'Data Deletion Rights: Users retain full control to delete individual notes, Trash items, Cloud/Gist snapshots, or wipe all app data cleanly via Settings -> Delete all data (App Reset).')}</li>
+                              <li>{t('Asistenti AI dërgon tekstin e prompt-it (dhe audion kur përdor diktimin me zë) te Google Gemini API (generativelanguage.googleapis.com) vetëm kur përdoruesi e dërgon vetë. Përdoret çelësi Gemini i vetë përdoruesit, i ruajtur vetëm në pajisje.', 'AI Assistant sends prompt text (and voice audio when dictation is used) to Google Gemini API (generativelanguage.googleapis.com) only when submitted by you, using your personal Gemini API key stored solely on your device.')}</li>
+                              <li>{t('Sinkronizimi Firebase: kur aktivizohet nga përdoruesi, të dhënat ruhen në Google Firebase (Auth + Firestore) nën llogarinë e tij; PIN-i lokal dhe çelësi Gemini nuk ngarkohen në Cloud.', 'Firebase Sync: when enabled by you, notes/labels/media are stored in Google Firebase (Auth + Firestore) under your own account; local PIN and Gemini API keys are never uploaded to Cloud.')}</li>
+                              <li>{t('GitHub Gist: backup ruhet në Gist të fshehtë (privat) të përdoruesit; token-i GitHub (scope: gist) ruhet vetëm në pajisje.', 'GitHub Gist: backups are saved to your private secret Gist (public: false); your GitHub token (scope: gist) stays strictly on your device.')}</li>
+                              <li>{t('Kyçat lokalë (PIN, Firebase, Gist Token) mbrohen me verifikim sigurie të telefonit (PIN / Gjurmë / Pattern) para shfaqjes në Show View, dhe Kalendari Personal përdor orën e pajisjes pa READ_CALENDAR.', 'App credentials (PIN, Firebase, Gist Token) are gated behind OS phone security (PIN / Biometrics / Pattern) before display, and Personal Calendar uses the device clock without READ_CALENDAR.')}</li>
+                              <li>{t('Fshirja e të Dhënave (Data Deletion): Përdoruesi mund të fshijë çdo shënim individual, Koshin, kopjet Cloud/Gist ose llogarinë Firebase + të gjitha të dhënat nga Cilësimet -> Fshi të gjitha të dhënat (App Reset), ose me kërkesë te kontakti i zhvilluesit: genti8319@gmail.com.', 'Data Deletion: Users can delete individual notes, Trash items, Cloud/Gist snapshots, or permanently delete their Firebase account and all data via Settings -> Delete all data (App Reset), or contact developer: genti8319@gmail.com.')}</li>
                            </ul>
                         </div>
                         <button
                            type="button"
                            onClick={() => {
                               const policyText = t(
-                                 `NoteBook 3 (com.notebook3.app) v${APP_VERSION} — Publikues: Genti83 (në bashkëpunim me Gemini Studio). Politikë Privatësie: Offline-First, zero reklama/gjurmues, zero READ_CALENDAR ose MANAGE_EXTERNAL_STORAGE. Sinkronizimi Firebase Cloud dhe GitHub Gist privat (vetëm scope gist) kërkojnë pëlqim paraprak me përdorues të veçantë, me të drejtë të plotë për fshirje të dhënash (Settings -> App Reset).`,
-                                 `NoteBook 3 (com.notebook3.app) v${APP_VERSION} — Publisher: Genti83 (in collaboration with Gemini Studio). Privacy Policy: Offline-First, zero ads/trackers, no READ_CALENDAR or MANAGE_EXTERNAL_STORAGE. Optional Firebase Cloud and private GitHub Gist (gist-only scope) require explicit prior consent with separate user accounts, plus full data deletion via Settings -> App Reset.`,
-                                 `NoteBook 3 (com.notebook3.app) v${APP_VERSION} — Εκδότης: Genti83 (σε συνεργασία με Gemini Studio). Πολιτική Απορρήτου: Offline-First, μηδέν διαφημίσεις/ιχνηλάτες, χωρίς READ_CALENDAR ή MANAGE_EXTERNAL_STORAGE. Το Firebase Cloud και το ιδιωτικό GitHub Gist (μόνο scope gist) απαιτούν ρητή συγκατάθεση με ξεχωριστούς λογαριασμούς, με πλήρη διαγραφή δεδομένων (Ρυθμίσεις -> Επαναφορά).`
+                                 `NoteBook 3 (com.notebook3.app) v${APP_VERSION} — Publikues: Genti83 (genti8319@gmail.com). Politikë Privatësie: Offline-First, zero reklama/gjurmues. AI Assistant përdor Google Gemini API (generativelanguage.googleapis.com) me çelësin e përdoruesit në pajisje. Sinkronizimi Firebase (Auth + Firestore) dhe GitHub Gist privat (scope: gist, token në pajisje) aktivizohen me pëlqim paraprak. Fshirja e llogarisë dhe të dhënave: Cilësimet -> App Reset ose genti8319@gmail.com.`,
+                                 `NoteBook 3 (com.notebook3.app) v${APP_VERSION} — Publisher: Genti83 (genti8319@gmail.com). Privacy Policy: Offline-First, zero ads/trackers. AI Assistant calls Google Gemini API (generativelanguage.googleapis.com) with the user's device-only key. Optional Firebase (Auth + Firestore) and private GitHub Gist (scope: gist, device-only token) require prior consent. Full account & data deletion: Settings -> App Reset or genti8319@gmail.com.`,
+                                 `NoteBook 3 (com.notebook3.app) v${APP_VERSION} — Εκδότης: Genti83 (genti8319@gmail.com). Πολιτική Απορρήτου: Offline-First, μηδέν διαφημίσεις/ιχνηλάτες. Το AI Assistant χρησιμοποιεί Google Gemini API με κλειδί συσκευής. Firebase & ιδιωτικό GitHub Gist (scope: gist) απαιτούν συγκατάθεση. Διαγραφή λογαριασμού: Ρυθμίσεις -> App Reset ή genti8319@gmail.com.`
                               );
                               navigator.clipboard.writeText(policyText);
                               showToast(t('✓ Politika e Privatësisë u kopjua!', '✓ Privacy Policy copied!'));
@@ -21309,27 +21587,62 @@ const exportChatResponseToPdf = async () => {
                            <Copy className="w-3.5 h-3.5" /> {t('Kopjo Përmbledhjen e Privatësisë', 'Copy Privacy Policy Summary')}
                         </button>
                         <div className={`p-3 rounded-xl border space-y-2 ${isDark ? 'bg-zinc-950/60 border-zinc-800' : 'bg-white border-zinc-200'}`}>
+                           <div className="text-[11px] font-extrabold text-emerald-500">{t('Statusi Automatik i Privatësisë (Të 4 Sistemet Gati)', 'Automatic Privacy Compliance Status (All 4 Systems Ready)')}</div>
+                           <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 text-[11px]">
+                              <div className={`px-2.5 py-1.5 rounded-lg border ${isDark ? 'bg-zinc-900/70 border-zinc-800 text-zinc-300' : 'bg-zinc-50 border-zinc-200 text-zinc-700'}`}>
+                                 <span className="font-bold text-emerald-500">✓ GitHub Gist:</span> {t('Vetëm scope: gist · public: false · Token në pajisje', 'scope: gist only · public: false · Device token')}
+                              </div>
+                              <div className={`px-2.5 py-1.5 rounded-lg border ${isDark ? 'bg-zinc-900/70 border-zinc-800 text-zinc-300' : 'bg-zinc-50 border-zinc-200 text-zinc-700'}`}>
+                                 <span className="font-bold text-emerald-500">✓ Google Firebase:</span> {t('Rregulla pronësie · Pa PIN/Key · App Reset fshin llogarinë', 'Owner-only rules · No PIN/Key · Reset deletes user')}
+                              </div>
+                              <div className={`px-2.5 py-1.5 rounded-lg border ${isDark ? 'bg-zinc-900/70 border-zinc-800 text-zinc-300' : 'bg-zinc-50 border-zinc-200 text-zinc-700'}`}>
+                                 <span className="font-bold text-emerald-500">✓ Gemini AI:</span> {t('Pëlqim para dërgimit · Key lokal · Raporto/Feedback', 'Consent before send · Local key · Report/Feedback')}
+                              </div>
+                              <div className={`px-2.5 py-1.5 rounded-lg border ${isDark ? 'bg-zinc-900/70 border-zinc-800 text-zinc-300' : 'bg-zinc-50 border-zinc-200 text-zinc-700'}`}>
+                                 <span className="font-bold text-emerald-500">✓ Play Store:</span> {t('allowBackup=false · Pa gjurmues · docs/privacy.html gati', 'allowBackup=false · Zero trackers · docs/privacy.html ready')}
+                              </div>
+                           </div>
+                        </div>
+                        <div className={`p-3 rounded-xl border space-y-2 ${isDark ? 'bg-zinc-950/60 border-zinc-800' : 'bg-white border-zinc-200'}`}>
                            <div className="text-[11px] font-extrabold text-blue-500">{t('URL Publike e Politikës së Privatësisë (Play Console & GitHub Pages)', 'Public Privacy Policy URL (Play Console & GitHub Pages)')}</div>
                            {(() => {
-                              const parts = githubRepoSlug.trim().split('/').filter(Boolean);
-                              const ghPagesUrl = parts.length === 2
-                                 ? `https://${parts[0]}.github.io/${parts[1]}/privacy.html`
-                                 : 'https://ais-pre-dva77knoqcna5xt4l6qx7i-4359193177.europe-west1.run.app/privacy.html';
+                              const cleanSlug = githubRepoSlug.trim().replace(/^https?:\/\/github\.com\//i, '').replace(/\/+$/, '');
+                              const slugMatch = cleanSlug.match(/^([a-zA-Z0-9_.-]+)\/([a-zA-Z0-9_.-]+)$/);
+                              const ghPagesUrl = slugMatch
+                                 ? `https://${slugMatch[1].toLowerCase()}.github.io/${slugMatch[2]}/privacy.html`
+                                 : 'https://genti83.github.io/NoteBook3/privacy.html';
                               return (
                                  <>
                                     <div className={`text-[11px] font-mono break-all px-2.5 py-1.5 rounded-lg border ${isDark ? 'bg-zinc-900 border-zinc-800 text-zinc-300' : 'bg-zinc-50 border-zinc-200 text-zinc-700'}`}>
                                        {ghPagesUrl}
                                     </div>
-                                    <button
-                                       type="button"
-                                       onClick={() => {
-                                          navigator.clipboard.writeText(ghPagesUrl);
-                                          showToast(t('✓ Linku i Privatësisë u kopjua!', '✓ Privacy Policy URL copied!'));
-                                       }}
-                                       className="w-full h-8 rounded-lg bg-blue-600 hover:bg-blue-500 text-white font-bold text-[11px] flex items-center justify-center gap-1.5"
-                                    >
-                                       <Copy className="w-3.5 h-3.5" /> {t('Kopjo URL-në Publike të Privatësisë', 'Copy Public Privacy URL')}
-                                    </button>
+                                    <div className="flex gap-2">
+                                       <button
+                                          type="button"
+                                          onClick={() => {
+                                             navigator.clipboard.writeText(ghPagesUrl);
+                                             showToast(t('✓ Linku i Privatësisë u kopjua!', '✓ Privacy Policy URL copied!'));
+                                          }}
+                                          className="flex-1 h-8 rounded-lg bg-blue-600 hover:bg-blue-500 text-white font-bold text-[11px] flex items-center justify-center gap-1.5"
+                                       >
+                                          <Copy className="w-3.5 h-3.5" /> {t('Kopjo URL-në Publike', 'Copy Public URL')}
+                                       </button>
+                                       <a
+                                          href={ghPagesUrl}
+                                          target="_blank"
+                                          rel="noopener noreferrer"
+                                          onClick={() => { externalNavUntilRef.current = Date.now() + 60000; }}
+                                          className={`px-3 h-8 rounded-lg border font-bold text-[11px] flex items-center justify-center gap-1 ${isDark ? 'bg-zinc-900 border-zinc-700 text-zinc-200 hover:bg-zinc-800' : 'bg-zinc-50 border-zinc-300 text-zinc-800 hover:bg-zinc-100'}`}
+                                       >
+                                          <ExternalLink className="w-3.5 h-3.5" /> {t('Hape', 'Open')}
+                                       </a>
+                                    </div>
+                                    <p className={`text-[10px] leading-snug ${isDark ? 'text-zinc-400' : 'text-zinc-500'}`}>
+                                       {t(
+                                          'Skedari docs/privacy.html është i plotësuar automatikisht dhe publikohet vetë nga GitHub Actions (github-pages-privacy.yml) në repository-n tuaj.',
+                                          'The docs/privacy.html file is pre-authored automatically and published by GitHub Actions (github-pages-privacy.yml) from your repository.'
+                                       )}
+                                    </p>
                                  </>
                               );
                            })()}
@@ -21444,7 +21757,7 @@ const exportChatResponseToPdf = async () => {
             </div>
          </div>
       )}
-      {/* CLOUD & GIST TERMS + PRIVACY CONSENT GATE MODAL */}
+      {/* CLOUD / GIST / AI TERMS + PRIVACY CONSENT GATE MODAL */}
       {cloudConsentModal.isOpen && (
          <div className="fixed inset-0 z-[590] flex items-center justify-center p-3 sm:p-4 bg-black/75 backdrop-blur-sm animate-in fade-in" onClick={() => setCloudConsentModal(prev => ({ ...prev, isOpen: false, onAccept: null }))}>
             <div
@@ -21455,17 +21768,27 @@ const exportChatResponseToPdf = async () => {
             >
                <div className="flex items-start justify-between gap-3">
                   <div className="flex items-center gap-2.5">
-                     <div className={`p-2 rounded-xl ${cloudConsentModal.provider === 'gist' ? 'bg-blue-500/15 text-blue-500' : 'bg-emerald-500/15 text-emerald-500'}`}>
+                     <div className={`p-2 rounded-xl ${
+                        cloudConsentModal.provider === 'gist'
+                           ? 'bg-blue-500/15 text-blue-500'
+                           : cloudConsentModal.provider === 'ai'
+                              ? 'bg-purple-500/15 text-purple-500'
+                              : 'bg-emerald-500/15 text-emerald-500'
+                     }`}>
                         <ShieldCheck className="w-5 h-5" />
                      </div>
                      <div>
                         <h3 className="text-sm sm:text-base font-extrabold">
                            {cloudConsentModal.provider === 'gist'
                               ? t('Kushtet & Privatësia — GitHub Gist Cloud', 'Terms & Privacy — GitHub Gist Cloud')
-                              : t('Kushtet & Privatësia — Firebase Cloud', 'Terms & Privacy — Firebase Cloud')}
+                              : cloudConsentModal.provider === 'ai'
+                                 ? t('Kushtet & Privatësia — Asistenti AI (Gemini)', 'Terms & Privacy — AI Assistant (Gemini)')
+                                 : t('Kushtet & Privatësia — Firebase Cloud', 'Terms & Privacy — Firebase Cloud')}
                         </h3>
                         <p className="text-[11px] text-zinc-500">
-                           {t('Kërkohet miratim para lidhjes me shërbimin online', 'Consent required before connecting to online service')}
+                           {cloudConsentModal.provider === 'ai'
+                              ? t('Kërkohet miratim para dërgimit të pyetjes te Google Gemini API', 'Consent required before sending prompts to Google Gemini API')
+                              : t('Kërkohet miratim para lidhjes me shërbimin online', 'Consent required before connecting to online service')}
                         </p>
                      </div>
                   </div>
@@ -21482,10 +21805,14 @@ const exportChatResponseToPdf = async () => {
                   <li>
                      {cloudConsentModal.provider === 'gist'
                         ? t('Përdor vetëm aksesin gist (pa shfletuar repository ose projekte të tjera GitHub) dhe i ruan shënimet në Gist privat (public: false).', 'Requests strictly gist scope only (no access to repositories/projects) and saves backups in a private Gist (public: false).')
-                        : t('Llogaria Firebase Cloud është e veçantë nga GitHub Gist dhe sinkronizon listat, etiketat, Pad dhe shënimet sekrete në Firebase-in tuaj.', 'Your Firebase Cloud account is separate from GitHub Gist and syncs lists, labels, Pad, and Secrets privately.')}
+                        : cloudConsentModal.provider === 'ai'
+                           ? t('Vetëm kur dërgoni një pyetje, teksti i prompt-it, konteksti i listave dhe imazhi/audio opsionale dërgohen përmes HTTPS te Google Gemini API (generativelanguage.googleapis.com).', 'Only when you submit a request, your prompt, note context, and optional attached image/audio are sent over HTTPS to Google Gemini API (generativelanguage.googleapis.com).')
+                           : t('Llogaria Firebase Cloud është e veçantë nga GitHub Gist dhe sinkronizon listat, etiketat, Pad dhe shënimet sekrete në Firebase-in tuaj.', 'Your Firebase Cloud account is separate from GitHub Gist and syncs lists, labels, Pad, and Secrets privately.')}
                   </li>
                   <li>
-                     {t('Zero reklama, zero gjurmues dhe zero qasje në kalendarin e pajisjes ose ruajtjen e jashtme globale.', 'Zero ads, zero trackers, and no access to OS calendar or global external storage.')}
+                     {cloudConsentModal.provider === 'ai'
+                        ? t('Çelësi juaj Gemini API ruhet vetëm në pajisjen tuaj (nuk ngarkohet në Firebase ose GitHub Gist) dhe NoteBook 3 nuk shet asnjë të dhënë.', 'Your Gemini API key stays strictly on your device (never uploaded to Firebase or GitHub Gist) and NoteBook 3 never sells your data.')
+                        : t('Zero reklama, zero gjurmues dhe zero qasje në kalendarin e pajisjes ose ruajtjen e jashtme globale.', 'Zero ads, zero trackers, and no access to OS calendar or global external storage.')}
                   </li>
                   <li>
                      {t('Mund të shkëputeni ose fshini të gjitha të dhënat tuaja në çdo kohë nga Settings -> App Reset.', 'You can disconnect or permanently erase all your data anytime from Settings -> App Reset.')}
@@ -21509,7 +21836,9 @@ const exportChatResponseToPdf = async () => {
                      className="mt-0.5 accent-emerald-600 w-4 h-4 shrink-0"
                   />
                   <span>
-                     {t('Pranoj Kushtet dhe Politikën e Privatësisë për sinkronizimin në Cloud / Gist.', 'I agree to the Terms and Privacy Policy for Cloud / Gist sync.')}
+                     {cloudConsentModal.provider === 'ai'
+                        ? t('Pranoj Kushtet dhe Politikën e Privatësisë për përdorimin e Asistentit AI (Google Gemini).', 'I agree to the Terms and Privacy Policy for using the AI Assistant (Google Gemini).')
+                        : t('Pranoj Kushtet dhe Politikën e Privatësisë për sinkronizimin në Cloud / Gist.', 'I agree to the Terms and Privacy Policy for Cloud / Gist sync.')}
                   </span>
                </label>
 
@@ -21526,9 +21855,15 @@ const exportChatResponseToPdf = async () => {
                      disabled={!cloudConsentModal.acceptedCheckbox}
                      onClick={() => {
                         if (!cloudConsentModal.acceptedCheckbox) return;
-                        cloudTermsAcceptedRef.current = true;
-                        setCloudTermsAccepted(true);
-                        try { localStorage.setItem('grid_notepad_cloud_terms_accepted_v1', 'true'); } catch {}
+                        if (cloudConsentModal.provider === 'ai') {
+                           aiTermsAcceptedRef.current = true;
+                           setAiTermsAccepted(true);
+                           try { localStorage.setItem('grid_notepad_ai_terms_accepted_v1', 'true'); } catch {}
+                        } else {
+                           cloudTermsAcceptedRef.current = true;
+                           setCloudTermsAccepted(true);
+                           try { localStorage.setItem('grid_notepad_cloud_terms_accepted_v1', 'true'); } catch {}
+                        }
                         const nextAction = cloudConsentModal.onAccept;
                         setCloudConsentModal({ isOpen: false, provider: null, acceptedCheckbox: true, onAccept: null });
                         if (nextAction) nextAction();

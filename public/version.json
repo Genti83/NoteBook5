@@ -1,7 +1,7 @@
 {
-  "version": "1.6.2",
+  "version": "1.6.3",
   "packageId": "com.notebook3.app",
-  "releasedAt": "2026-11-28",
+  "releasedAt": "2026-11-29",
   "apkName": "NoteBook3-release-installable.apk",
   "aabName": "NoteBook3-playstore-signed.aab"
 }
