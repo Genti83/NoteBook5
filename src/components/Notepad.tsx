@@ -25,6 +25,7 @@ import { Share } from '@capacitor/share';
 import { Filesystem, Directory, Encoding } from '@capacitor/filesystem';
 import { SaveAs } from 'capacitor-save-as';
 import { jsPDF } from 'jspdf';
+import { PdfCanvasViewer } from './PdfCanvasViewer';
 import { useFirebase } from '../hooks/useFirebase';
 import { evaluateCalcExpression, hasCalcOperation, sumColumnNumericCells } from '../utils/calcEngine';
 import {
@@ -1027,7 +1028,7 @@ const verifyPermission = async (fileHandle: any, readWrite: boolean) => {
   }
   return false;
 };
-const APP_VERSION = '1.6.3';
+const APP_VERSION = '1.6.4';
 
 const compareSemver = (remoteRaw: string, currentRaw: string): number => {
   const parse = (v: string) =>
@@ -3171,6 +3172,7 @@ export function Notepad() {
   resolvedMediaCacheRef.current = resolvedMediaCache;
   const resolvingMediaSetRef = useRef<Set<string>>(new Set());
   const onlineRowMediaRemoveRef = useRef<((rIdx: number, kind: 'image' | 'audio' | 'pdf') => void) | null>(null);
+  const onlineDocUpdateRef = useRef<((updatedDoc: GridDocument, syncImmediately?: boolean) => void) | null>(null);
   const uploadedServerMediaMapRef = useRef<Map<string, string>>(new Map());
   const firestoreSyncQueueRef = useRef<Promise<boolean>>(Promise.resolve(true));
   const lastUserTypingTsRef = useRef<number>(0);
@@ -4994,11 +4996,15 @@ const handleSaveLabelModal = () => {
   const [showKeyConfig, setShowKeyConfig] = useState<boolean>(false);
   const [isAiThinking, setIsAiThinking] = useState(false);
   const [aiChatImage, setAiChatImage] = useState<string | null>(null);
+  const [aiChatImageName, setAiChatImageName] = useState<string>('');
+  const [aiChatPdf, setAiChatPdf] = useState<string | null>(null);
+  const [aiChatPdfName, setAiChatPdfName] = useState<string>('');
   const [pendingAiChanges, setPendingAiChanges] = useState<{ documentId: string, newHeaders: string[], newColumnWidths?: number[], newRows: GridRow[] } | null>(null);
   const [pendingAiActions, setPendingAiActions] = useState<any[]>([]);
   const [aiPreviewDoc, setAiPreviewDoc] = useState<any | null>(null);
   const [aiGeneratedPdfReport, setAiGeneratedPdfReport] = useState<any | null>(null);
   const [aiChatAudio, setAiChatAudio] = useState<string | null>(null);
+  const [aiChatAudioName, setAiChatAudioName] = useState<string>('');
   const [isRecordingMime, setIsRecordingMime] = useState(false);
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const audioChunksRef = useRef<BlobPart[]>([]);
@@ -5112,12 +5118,176 @@ const handleSaveLabelModal = () => {
      setListeningModal(true);
      showToast(t("Po dëgjojmë... Flisni tani.", "Listening... Speak now."));
   };
-  const askAi = async (overridePrompt?: string, options?: { skipAiConsent?: boolean }) => {
+  const normalizeAiMediaMime = (rawMime: string, fileName?: string, fallbackMime = 'application/octet-stream'): string => {
+    const lowerMime = String(rawMime || '').trim().toLowerCase();
+    const lowerName = String(fileName || '').trim().toLowerCase();
+    if (lowerMime.includes('pdf') || lowerName.endsWith('.pdf')) return 'application/pdf';
+    if (lowerMime === 'image/jpg' || lowerName.endsWith('.jpg') || lowerName.endsWith('.jpeg')) return 'image/jpeg';
+    if (lowerMime === 'image/png' || lowerName.endsWith('.png')) return 'image/png';
+    if (lowerMime === 'image/webp' || lowerName.endsWith('.webp')) return 'image/webp';
+    if (lowerMime.includes('mp3') || lowerMime === 'audio/mpeg' || lowerMime === 'audio/x-mpeg' || lowerName.endsWith('.mp3')) return 'audio/mpeg';
+    if (lowerMime.includes('m4a') || lowerMime === 'audio/mp4' || lowerMime === 'video/mp4' || lowerMime === 'audio/mp4a-latm' || lowerMime === 'audio/aac' || lowerName.endsWith('.m4a') || lowerName.endsWith('.aac') || lowerName.endsWith('.mp4')) return 'audio/mp4';
+    if (lowerMime.includes('wav') || lowerName.endsWith('.wav')) return 'audio/wav';
+    if (lowerMime.includes('ogg') || lowerName.endsWith('.ogg')) return 'audio/ogg';
+    if (lowerMime.includes('webm') || lowerName.endsWith('.webm')) return 'audio/webm';
+    if (lowerMime.includes('flac') || lowerName.endsWith('.flac')) return 'audio/flac';
+    if (lowerMime.includes('amr') || lowerName.endsWith('.amr')) return 'audio/amr';
+    if (lowerMime && lowerMime !== 'application/octet-stream') return lowerMime;
+    return fallbackMime;
+  };
+
+  const collectRowMediaForAi = async (
+    allDocs: GridDocument[],
+    effectiveActiveId: string,
+    promptStr: string,
+    forceScan: boolean
+  ) => {
+    const qLower = String(promptStr || '').toLowerCase();
+    const wantsMediaScan =
+      forceScan ||
+      /\b(media|pdf|foto|imazh|image|jpg|jpeg|png|audio|mp3|m4a|amr|wav|skano|scan|lexo|analizo|degjo|dëgjo|transkripto|shkruaj|rrjesht|rresht|row|file|dokument|arkiva|fature|faturë)\b/i.test(qLower);
+    if (!wantsMediaScan) return [];
+
+    const wantsPdf = !/\b(audio|mp3|m4a|foto|imazh|jpg|jpeg|png)\b/i.test(qLower) || /\b(pdf|dokument|media|skano|scan|shkruaj|gjitha|all)\b/i.test(qLower);
+    const wantsImage = !/\b(pdf|audio|mp3|m4a)\b/i.test(qLower) || /\b(foto|imazh|image|jpg|jpeg|png|media|skano|scan|shkruaj|gjitha|all)\b/i.test(qLower);
+    const wantsAudio = !/\b(pdf|foto|imazh|jpg|jpeg|png)\b/i.test(qLower) || /\b(audio|mp3|m4a|amr|wav|media|skano|scan|degjo|dëgjo|transkripto|shkruaj|gjitha|all)\b/i.test(qLower);
+
+    const rowNumMatches = new Set<number>();
+    const rowNumRegex = /(?:r+jesht[it]*|row|#)\s*(\d{1,3})/gi;
+    let mMatch: RegExpExecArray | null;
+    while ((mMatch = rowNumRegex.exec(qLower)) !== null) {
+      const n = parseInt(mMatch[1], 10);
+      if (Number.isFinite(n) && n > 0) rowNumMatches.add(n);
+    }
+
+    type CandidateItem = {
+      docId: string;
+      docTitle: string;
+      rowId: string;
+      rowNumber: number;
+      rowLabel: string;
+      kind: 'pdf' | 'image' | 'audio';
+      fileName: string;
+      mimeType: string;
+      rawVal: string;
+      score: number;
+    };
+
+    const candidates: CandidateItem[] = [];
+    for (const docItem of allDocs) {
+      if (!docItem || !Array.isArray(docItem.rows)) continue;
+      const isDocActive = docItem.id === effectiveActiveId;
+      const docTitleLower = String(docItem.title || '').toLowerCase();
+      const docMentioned = Boolean(docTitleLower && docTitleLower.length >= 2 && qLower.includes(docTitleLower));
+      if (!isDocActive && !docMentioned && !forceScan) continue;
+
+      docItem.rows.forEach((r: any, rIdx: number) => {
+        if (!r || typeof r !== 'object') return;
+        const rowNumber = rIdx + 1;
+        const cellVals = (docItem.headers || []).map((_, ci) => String(r[`col${ci + 1}`] || '').trim()).filter(Boolean);
+        const rowLabel = cellVals.join(' · ').slice(0, 120) || `${t('Rrjeshti', 'Row')} #${rowNumber}`;
+        const rowTextMatched = cellVals.some((cv) => cv.length >= 2 && qLower.includes(cv.toLowerCase()));
+        const rowNumMatched = rowNumMatches.has(rowNumber);
+
+        const pushIfPresent = (kind: 'pdf' | 'image' | 'audio', rawVal: string, fileName: string, mimeHint?: string) => {
+          if (!rawVal || typeof rawVal !== 'string' || rawVal.startsWith('__fschunk__:')) return;
+          if (kind === 'pdf' && !wantsPdf && !rowNumMatched && !rowTextMatched) return;
+          if (kind === 'image' && !wantsImage && !rowNumMatched && !rowTextMatched) return;
+          if (kind === 'audio' && !wantsAudio && !rowNumMatched && !rowTextMatched) return;
+
+          const fLower = fileName.toLowerCase();
+          const fileMatched = Boolean(fLower && fLower.length >= 3 && qLower.includes(fLower.replace(/\.[a-z0-9]+$/, '')));
+          let score = isDocActive ? 10 : 5;
+          if (docMentioned) score += 20;
+          if (rowNumMatched) score += 100;
+          if (rowTextMatched) score += 80;
+          if (fileMatched) score += 90;
+
+          const fallback = kind === 'pdf' ? 'application/pdf' : kind === 'audio' ? 'audio/mpeg' : 'image/jpeg';
+          candidates.push({
+            docId: docItem.id,
+            docTitle: docItem.title || 'NoteBook 3',
+            rowId: String(r.id || `row-${rIdx}`),
+            rowNumber,
+            rowLabel,
+            kind,
+            fileName,
+            mimeType: normalizeAiMediaMime(mimeHint || '', fileName, fallback),
+            rawVal,
+            score,
+          });
+        };
+
+        if (r.pdf) pushIfPresent('pdf', String(r.pdf), r.pdfName || `dokument_${rowNumber}.pdf`, 'application/pdf');
+        if (r.image) pushIfPresent('image', String(r.image), r.imageName || `imazh_${rowNumber}.jpg`, 'image/jpeg');
+        if (r.audio) pushIfPresent('audio', String(r.audio), r.audioName || `audio_${rowNumber}.mp3`, r.audioMime);
+      });
+    }
+
+    if (candidates.length === 0) return [];
+    const hasSpecificHit = candidates.some((c) => c.score >= 80);
+    const filtered = hasSpecificHit ? candidates.filter((c) => c.score >= 80) : candidates;
+    filtered.sort((a, b) => b.score - a.score || a.rowNumber - b.rowNumber);
+
+    const resolvedList: Array<{
+      docId: string;
+      docTitle: string;
+      rowId: string;
+      rowNumber: number;
+      rowLabel: string;
+      kind: 'pdf' | 'image' | 'audio';
+      fileName: string;
+      mimeType: string;
+      dataUrl: string;
+    }> = [];
+
+    const MAX_FILES = 10;
+    const MAX_TOTAL_B64_CHARS = 12 * 1024 * 1024;
+    let totalChars = 0;
+
+    for (const item of filtered) {
+      if (resolvedList.length >= MAX_FILES) break;
+      const resolvedUrl = await resolveMediaDataUrl(item.rawVal, item.rowId, item.fileName, item.kind);
+      if (!resolvedUrl || !resolvedUrl.startsWith('data:') || !resolvedUrl.includes(',')) continue;
+      if (resolvedUrl.length > 9 * 1024 * 1024) {
+        appendDebugLog(`⚠️ [AI Media] Skedari "${item.fileName}" (rreshti #${item.rowNumber}) tejkalon limitin 9MB për analizë direkte.`);
+        continue;
+      }
+      if (totalChars + resolvedUrl.length > MAX_TOTAL_B64_CHARS) break;
+      totalChars += resolvedUrl.length;
+      const mimeFromHeader = resolvedUrl.slice(5, resolvedUrl.indexOf(';'));
+      resolvedList.push({
+        docId: item.docId,
+        docTitle: item.docTitle,
+        rowId: item.rowId,
+        rowNumber: item.rowNumber,
+        rowLabel: item.rowLabel,
+        kind: item.kind,
+        fileName: item.fileName,
+        mimeType: normalizeAiMediaMime(mimeFromHeader || item.mimeType, item.fileName, item.mimeType),
+        dataUrl: resolvedUrl,
+      });
+    }
+
+    return resolvedList;
+  };
+
+  const askAi = async (
+    overridePrompt?: string,
+    options?: {
+      skipAiConsent?: boolean;
+      forceScanRowMedia?: boolean;
+      overridePdf?: string | null;
+      overridePdfName?: string;
+    }
+  ) => {
     const promptText = typeof overridePrompt === 'string' ? overridePrompt : aiChatInput;
-    if (!promptText.trim() && !aiChatImage && !aiChatAudio) return;
+    const effectivePdf = options?.overridePdf !== undefined ? options.overridePdf : aiChatPdf;
+    const effectivePdfName = options?.overridePdfName !== undefined ? options.overridePdfName : aiChatPdfName;
+    if (!promptText.trim() && !aiChatImage && !aiChatAudio && !effectivePdf && !options?.forceScanRowMedia) return;
     if (!options?.skipAiConsent && !aiTermsAcceptedRef.current) {
        requireCloudTermsConsent('ai', () => {
-          askAi(promptText, { skipAiConsent: true });
+          askAi(promptText, { ...options, skipAiConsent: true });
        });
        return;
     }
@@ -5127,25 +5297,49 @@ const handleSaveLabelModal = () => {
     setPendingAiActions([]);
     appendDebugLog(`🤖 [AI Gemini] Po dërgohet kërkesa: "${promptText.slice(0, 70)}..."`);
     try {
-       const docsForAi = documents.map(docItem => {
-          const filledRows = docItem.rows.filter(r =>
-             docItem.headers.some((_, ci) => String(r[`col${ci + 1}`] || '').trim() !== '') ||
-             (r.status && r.status !== 'none')
-          ).map(r => {
-             const compactRow: any = { id: r.id };
-             if (r.status && r.status !== 'none') compactRow.status = r.status;
-             docItem.headers.forEach((_, ci) => {
-                const k = `col${ci + 1}`;
-                const v = r[k];
-                if (v !== undefined && v !== null && String(v).trim() !== '') compactRow[k] = String(v);
+       const allSourceDocs: GridDocument[] = [...documents];
+       const onlineDoc = selectedOnlineDocRef.current || selectedOnlineDoc;
+       const effectiveActiveId = (onlineViewRef.current || onlineView) && onlineDoc ? onlineDoc.id : activeDocId;
+       if (onlineDoc && !allSourceDocs.some((d) => d.id === onlineDoc.id)) {
+          allSourceDocs.unshift(onlineDoc);
+       }
+
+       const rowMediaFiles = await collectRowMediaForAi(allSourceDocs, effectiveActiveId, promptText, Boolean(options?.forceScanRowMedia));
+       if (rowMediaFiles.length > 0) {
+          appendDebugLog(`📎 [AI Gemini] U bashkangjitën ${rowMediaFiles.length} skedarë Media (PDF/Image/Audio) nga rreshtat për analizë.`);
+       }
+
+       const docsForAi = allSourceDocs.map(docItem => {
+          const filledRows = docItem.rows
+             .map((r, rIdx) => ({ r, rIdx }))
+             .filter(({ r }) =>
+                docItem.headers.some((_, ci) => String(r[`col${ci + 1}`] || '').trim() !== '') ||
+                (r.status && r.status !== 'none') ||
+                Boolean(r.image) ||
+                Boolean(r.pdf) ||
+                Boolean(r.audio)
+             )
+             .map(({ r, rIdx }) => {
+                const compactRow: any = { id: r.id, rowNumber: rIdx + 1 };
+                if (r.status && r.status !== 'none') compactRow.status = r.status;
+                docItem.headers.forEach((_, ci) => {
+                   const k = `col${ci + 1}`;
+                   const v = r[k];
+                   if (v !== undefined && v !== null && String(v).trim() !== '') compactRow[k] = String(v);
+                });
+                const mediaMeta: Record<string, string> = {};
+                if (r.image) mediaMeta.image = r.imageName || `imazh_${rIdx + 1}.jpg`;
+                if (r.pdf) mediaMeta.pdf = r.pdfName || `dokument_${rIdx + 1}.pdf`;
+                if (r.audio) mediaMeta.audio = r.audioName || `audio_${rIdx + 1}.mp3`;
+                if (Object.keys(mediaMeta).length > 0) compactRow.media = mediaMeta;
+                return compactRow;
              });
-             return compactRow;
-          });
           return {
              id: docItem.id,
              title: docItem.title,
              headers: docItem.headers,
              tags: docItem.tags,
+             totalRowsCount: docItem.rows.length,
              rows: filledRows
           };
        });
@@ -5154,9 +5348,14 @@ const handleSaveLabelModal = () => {
        const payload = JSON.stringify({ 
           prompt: promptText, 
           documents: docsForAi, 
-          activeDocId, 
+          activeDocId: effectiveActiveId, 
           image: aiChatImage, 
+          imageName: aiChatImageName,
+          pdf: effectivePdf,
+          pdfName: effectivePdfName,
           audio: aiChatAudio,
+          audioName: aiChatAudioName,
+          rowMediaFiles,
           blueText,
           secretList,
           customLabels,
@@ -5204,14 +5403,18 @@ const handleSaveLabelModal = () => {
           let activeApiKey = (userGeminiKey || localStorage.getItem('grid_notepad_gemini_key') || '').trim();
           if (activeApiKey) {
              appendDebugLog(`🔄 [AI Gemini REST Direct] Po përdoret çelësi API: ${activeApiKey.slice(0, 6)}...`);
-             const systemInstruction = `Ti je një asistent AI për aplikacionin NoteBook 3, i jepur pas analizës inteligjente, matematikës, llogaritjeve, etiketave, gjenerimit të raporteve PDF dhe përmbledhjeve të çdo lloji. Përdoruesi po të jep akses të plotë tek TË GJITHA DOKUMENTAT, shënimet sekrete dhe etiketat në PLATFORMË.
-Këtu janë të dhënat e dokumenteve aktualë në formatin JSON:
+             const systemInstruction = `Ti je një asistent AI për aplikacionin NoteBook 3, i jepur pas analizës inteligjente, skanimit të Media files (PDF, JPG, JPEG, PNG, MP3, M4A), matematikës, llogaritjeve, etiketave, gjenerimit të raporteve PDF dhe përmbledhjeve të çdo lloji. Përdoruesi po të jep akses të plotë tek TË GJITHA DOKUMENTAT, mediat e rreshtave, shënimet sekrete dhe etiketat në PLATFORMË.
+Këtu janë të dhënat e dokumenteve aktualë në formatin JSON (përfshirë rowNumber dhe media për PDF/Image/Audio në çdo rresht):
 ${JSON.stringify(docsForAi).slice(0, 110000)}
 Shënimet Sekrete të përdoruesit: ${String(blueText || 'Ska shënime').slice(0, 8000)}
 Checklistat Sekrete: ${JSON.stringify(secretList || [])}
 Etiketat (Labels) ekzistuese: ${JSON.stringify(customLabels || [])}
-Dokumenti aktual aktiv që përdoruesi po shikon është me ID: "${activeDocId}". Ofroni përgjigjen duke u bazuar plotësisht në KËTË DOKUMENT (ose në të gjitha dokumentet kur kërkohet analizë/arkiv e përgjithshme).
-Kur përdoruesi kërkon PDF, raport me detaje, llogaritje ose arkiv PDF, kthe edhe "pdfReport" + veprimin "GENERATE_PDF_REPORT" te "actions".
+Dokumenti aktual aktiv që përdoruesi po shikon është me ID: "${effectiveActiveId}".
+KUR PËRDORUESI KËRKON TË SKANOHEN MEDIA (PDF, JPG/JPEG/PNG, MP3/M4A) NGA RRESHTAT OSE NGA CHAT-I DHE TË SHKRUHET TEKST NË NJË RRESHT (p.sh. NË 90 RRESHTA) SIPAS MEDIAS OSE EMRIT TË SHËNIMIT PA PRISHUR SHËNIMET EKZISTUESE:
+- Përdor veprimin e sigurt "MERGE_DOCUMENT_ROWS" me \`documentId\`, \`updates: [{ rowId, rowNumber, matchName, preserveExistingNonEmpty, cells: { "col1": "...", "col2": "..." } }]\`.
+- Mos fshi dhe mos ndrysho rreshtat e mbrojtur me kyçe (ok, blue, yellow, x, lock) dhe as mediat ekzistuese.
+- Kur përdoruesi ngarkon PDF/Audio/Imazh në chat dhe kërkon listë të re, përdor "CREATE_DOCUMENT".
+- Kur përdoruesi kërkon PDF, raport me detaje, llogaritje ose arkiv PDF, kthe edhe "pdfReport" + veprimin "GENERATE_PDF_REPORT" te "actions".
 TI GJITHMONË DUHET TË KTHESH PËRGJIGJEN TËNDE NË FORMATIN JSON SI MË POSHTË:
 {
   "text": "Teksti i përgjigjes tënde për përdoruesin dhe/ose raporti i llogaritjeve",
@@ -5232,6 +5435,20 @@ TI GJITHMONË DUHET TË KTHESH PËRGJIGJEN TËNDE NË FORMATIN JSON SI MË POSHT
     ]
   },
   "actions": [
+    {
+       "type": "MERGE_DOCUMENT_ROWS",
+       "documentId": "id_e_dokumentit_aktual",
+       "title": "Plotësim/Përditësim i sigurt i rreshtave nga Media",
+       "updates": [
+          {
+             "rowId": "id_e_rreshtit",
+             "rowNumber": 1,
+             "matchName": "Emri i shënimit",
+             "preserveExistingNonEmpty": false,
+             "cells": { "col1": "...", "col2": "..." }
+          }
+       ]
+    },
     {
        "type": "GENERATE_PDF_REPORT",
        "title": "Gjenero & Shkarko Raportin PDF",
@@ -5263,17 +5480,30 @@ TI GJITHMONË DUHET TË KTHESH PËRGJIGJEN TËNDE NË FORMATIN JSON SI MË POSHT
   ]
 }
 Kthe VETËM JSON të vlefshëm pa koodblock markdown!`;
-             const parts: any[] = [{ text: promptText || 'Analizo bllokun mun' }]; 
-             if (aiChatImage && aiChatImage.includes(',')) { 
-               const b = aiChatImage.split(',')[1]; 
-               const m = aiChatImage.split(';')[0].split(':')[1]; 
-               parts.push({ inlineData: { data: b, mimeType: m } }); 
-             } 
-             if (aiChatAudio && aiChatAudio.includes(',')) { 
-               const b = aiChatAudio.split(',')[1]; 
-               const m = aiChatAudio.split(';')[0].split(':')[1]; 
-               parts.push({ inlineData: { data: b, mimeType: m } }); 
-             } 
+             const pushInlinePart = (partsArr: any[], dataUrlStr: string | null | undefined, fallbackMime: string, fileName?: string, labelText?: string) => {
+               if (!dataUrlStr || typeof dataUrlStr !== 'string' || !dataUrlStr.includes(',')) return;
+               const commaIdx = dataUrlStr.indexOf(',');
+               const header = dataUrlStr.slice(0, commaIdx);
+               const body = dataUrlStr.slice(commaIdx + 1).trim();
+               if (!body) return;
+               const mimeMatch = header.match(/^data:([^;]+)/i);
+               const mimeType = normalizeAiMediaMime(mimeMatch ? mimeMatch[1] : fallbackMime, fileName, fallbackMime);
+               if (labelText) partsArr.push({ text: labelText });
+               partsArr.push({ inlineData: { data: body, mimeType } });
+             };
+             const parts: any[] = [{ text: promptText || 'Analizo bllokun tim dhe mediat e bashkangjitura.' }];
+             pushInlinePart(parts, aiChatImage, 'image/jpeg', aiChatImageName, `[SKEDAR IMAZHI I NGARKUAR NË CHAT: "${aiChatImageName || 'image.jpg'}"]`);
+             pushInlinePart(parts, effectivePdf, 'application/pdf', effectivePdfName, `[SKEDAR PDF I NGARKUAR NË CHAT: "${effectivePdfName || 'dokument.pdf'}"]`);
+             pushInlinePart(parts, aiChatAudio, 'audio/mpeg', aiChatAudioName, `[SKEDAR AUDIO I NGARKUAR NË CHAT: "${aiChatAudioName || 'audio.mp3'}"]`);
+             rowMediaFiles.forEach((m) => {
+               pushInlinePart(
+                 parts,
+                 m.dataUrl,
+                 m.mimeType,
+                 m.fileName,
+                 `[MEDIA NË RRESHT: Dokumenti="${m.docTitle}" (documentId="${m.docId}"), Rreshti #${m.rowNumber} (rowId="${m.rowId}"), Emri/Shënimi="${m.rowLabel}", Lloji=${m.kind.toUpperCase()}, Skedari="${m.fileName}"]`
+               );
+             });
              const reqBody = {
                 contents: [{ role: 'user', parts }],
                 systemInstruction: { parts: [{ text: systemInstruction }] },
@@ -5385,7 +5615,13 @@ Kthe VETËM JSON të vlefshëm pa koodblock markdown!`;
     setIsAiThinking(false);
     setAiChatInput('');
     setAiChatImage(null);
+    setAiChatImageName('');
+    if (!options?.overridePdf) {
+      setAiChatPdf(null);
+      setAiChatPdfName('');
+    }
     setAiChatAudio(null);
+    setAiChatAudioName('');
   };
   const startRecordingAiAudio = async () => {
     try {
@@ -5407,6 +5643,7 @@ Kthe VETËM JSON të vlefshëm pa koodblock markdown!`;
            reader.readAsDataURL(blob);
            reader.onloadend = () => {
               setAiChatAudio(reader.result as string);
+              setAiChatAudioName(t('Audio e regjistruar', 'Recorded voice'));
            };
         };
         mediaRecorder.start();
@@ -5424,12 +5661,195 @@ Kthe VETËM JSON të vlefshëm pa koodblock markdown!`;
   };
   const handleAiChatImageUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
       const file = e.target.files?.[0];
-      if(file) {
+      if (file) {
+         if (file.size > 15 * 1024 * 1024) {
+            showToast(t("Imazhi është shumë i madh (max 15 MB)!", "Image is too large (max 15 MB)!"));
+            return;
+         }
          const reader = new FileReader();
-         reader.onload = ev => setAiChatImage(ev.target?.result as string);
+         reader.onload = ev => {
+            setAiChatImage(ev.target?.result as string);
+            setAiChatImageName(file.name || 'image.jpg');
+         };
          reader.readAsDataURL(file);
-         showToast(t(`U ngarkua skedari: ${file.name}`, `Uploaded file: ${file.name}`));
+         showToast(t(`U ngarkua imazhi: ${file.name}`, `Uploaded image: ${file.name}`));
       }
+  };
+  const handleAiChatPdfUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+      const file = e.target.files?.[0];
+      if (!file) return;
+      const fileName = file.name || 'dokument.pdf';
+      const lower = fileName.toLowerCase();
+      const rawType = (file.type || '').toLowerCase();
+      if (!(rawType === 'application/pdf' || rawType.includes('pdf') || lower.endsWith('.pdf'))) {
+         showToast(t('Lejohen vetëm skedarë PDF!', 'Only PDF files are supported!'));
+         return;
+      }
+      if (file.size > 15 * 1024 * 1024) {
+         showToast(t('Skedari PDF për AI është shumë i madh (maksimumi 15 MB)!', 'PDF file for AI is too large (max 15 MB)!'));
+         return;
+      }
+      const dataUrl = await readFileAsDataUrlSafe(file, 'application/pdf');
+      if (!dataUrl) {
+         showToast(t('Gabim gjatë leximit të arkivit PDF!', 'Error reading PDF file!'));
+         return;
+      }
+      setAiChatPdf(dataUrl);
+      setAiChatPdfName(fileName);
+      showToast(t(`U ngarkua PDF për analizë AI: ${fileName}`, `Uploaded PDF for AI analysis: ${fileName}`));
+  };
+  const handleAiChatAudioUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+      const file = e.target.files?.[0];
+      if (!file) return;
+      const fileName = file.name || 'audio.mp3';
+      const lower = fileName.toLowerCase();
+      const rawType = (file.type || '').toLowerCase();
+      const isValidAudio =
+         rawType.startsWith('audio/') ||
+         rawType === 'video/mp4' ||
+         /\.(mp3|m4a|amr|mp4|aac|wav|ogg|webm|flac|3gp)$/i.test(lower);
+      if (!isValidAudio) {
+         showToast(t('Lejohen vetëm skedarë audio MP3, M4A, WAV ose AMR!', 'Only MP3, M4A, WAV, or AMR audio files are supported!'));
+         return;
+      }
+      if (file.size > 15 * 1024 * 1024) {
+         showToast(t('Skedari audio është shumë i madh (maksimumi 15 MB)!', 'Audio file is too large (max 15 MB)!'));
+         return;
+      }
+      const normalizedMime = normalizeAiMediaMime(rawType, fileName, 'audio/mpeg');
+      const dataUrl = await readAudioFileAsDataUrlSafe(file, normalizedMime);
+      if (!dataUrl) {
+         showToast(t('Gabim gjatë leximit të skedarit audio!', 'Error reading audio file!'));
+         return;
+      }
+      setAiChatAudio(dataUrl);
+      setAiChatAudioName(fileName);
+      showToast(t(`U ngarkua Audio për analizë AI: ${fileName}`, `Uploaded Audio for AI analysis: ${fileName}`));
+  };
+
+  const mergeRowsPreservingExisting = (existingRows: any[], proposedNewRows: any[]): any[] => {
+     if (!Array.isArray(existingRows) || existingRows.length === 0) return proposedNewRows;
+     const proposedById = new Map<string, any>();
+     proposedNewRows.forEach((pr) => {
+       if (pr && pr.id) proposedById.set(String(pr.id), pr);
+     });
+     const seenIds = new Set<string>();
+     const merged = existingRows.map((orig) => {
+       seenIds.add(String(orig.id));
+       const isLocked = orig.status === 'ok' || orig.status === 'blue' || orig.status === 'yellow' || orig.status === 'x' || orig.status === 'lock';
+       if (isLocked) return orig;
+       const incoming = proposedById.get(String(orig.id));
+       if (!incoming) return orig;
+       return {
+         ...orig,
+         ...incoming,
+         id: orig.id,
+         image: incoming.image || orig.image || '',
+         imageName: incoming.imageName || orig.imageName || '',
+         audio: incoming.audio || orig.audio || '',
+         audioName: incoming.audioName || orig.audioName || '',
+         audioMime: incoming.audioMime || orig.audioMime || '',
+         pdf: incoming.pdf || orig.pdf || '',
+         pdfName: incoming.pdfName || orig.pdfName || '',
+         pdfSize: incoming.pdfSize || orig.pdfSize || 0,
+       };
+     });
+     proposedNewRows.forEach((pr) => {
+       if (!pr) return;
+       if (!pr.id || !seenIds.has(String(pr.id))) {
+         merged.push(pr);
+       }
+     });
+     return merged;
+  };
+
+  const applyAiMergeUpdatesToDoc = (targetDoc: GridDocument, updates: any[]): { nextRows: GridRow[]; appliedCount: number; skippedLocked: number } => {
+     const hdrs = Array.isArray(targetDoc.headers) ? targetDoc.headers : [];
+     const nextRows: GridRow[] = targetDoc.rows.map((r) => ({ ...r }));
+     let appliedCount = 0;
+     let skippedLocked = 0;
+
+     const isRowEmpty = (r: any) =>
+       !hdrs.some((_, ci) => String(r?.[`col${ci + 1}`] || '').trim() !== '') &&
+       (!r?.status || r.status === 'none') &&
+       !r?.image &&
+       !r?.pdf &&
+       !r?.audio;
+
+     const findTargetIndex = (upd: any): number => {
+       if (upd?.rowId) {
+         const byId = nextRows.findIndex((r) => r.id === upd.rowId);
+         if (byId !== -1) return byId;
+       }
+       const rowNum = Number(upd?.rowNumber);
+       if (Number.isInteger(rowNum) && rowNum >= 1 && rowNum <= nextRows.length) {
+         return rowNum - 1;
+       }
+       const matchNeedle = String(upd?.matchName || '').trim().toLowerCase();
+       if (matchNeedle) {
+         const byMatch = nextRows.findIndex((r: any) => {
+           const cellMatch = hdrs.some((_, ci) => {
+             const v = String(r[`col${ci + 1}`] || '').trim().toLowerCase();
+             return v && (v.includes(matchNeedle) || matchNeedle.includes(v));
+           });
+           const mediaMatch =
+             (r.pdfName && String(r.pdfName).toLowerCase().includes(matchNeedle)) ||
+             (r.imageName && String(r.imageName).toLowerCase().includes(matchNeedle)) ||
+             (r.audioName && String(r.audioName).toLowerCase().includes(matchNeedle));
+           return cellMatch || mediaMatch;
+         });
+         if (byMatch !== -1) return byMatch;
+       }
+       const firstEmpty = nextRows.findIndex(isRowEmpty);
+       return firstEmpty;
+     };
+
+     updates.forEach((upd: any) => {
+       if (!upd || typeof upd !== 'object') return;
+       let idx = findTargetIndex(upd);
+       if (idx === -1) {
+         const newId = upd.rowId || `row-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+         const blankRow: GridRow = { id: newId, status: 'none', image: '', audio: '', pdf: '' };
+         hdrs.forEach((_, ci) => {
+           blankRow[`col${ci + 1}`] = '';
+         });
+         nextRows.push(blankRow);
+         idx = nextRows.length - 1;
+       }
+       const target = nextRows[idx];
+       const isLocked = target.status === 'ok' || target.status === 'blue' || target.status === 'yellow' || target.status === 'x' || target.status === 'lock';
+       if (isLocked) {
+         skippedLocked++;
+         return;
+       }
+       const updatedRow: any = { ...target };
+       const cellsObj = upd.cells && typeof upd.cells === 'object' && !Array.isArray(upd.cells) ? upd.cells : null;
+       const cellsArr = Array.isArray(upd.cells) ? upd.cells : null;
+       const preserveExisting = upd.preserveExistingNonEmpty === true;
+
+       if (cellsObj) {
+         Object.entries(cellsObj).forEach(([k, v]) => {
+           if (!/^col\d+$/i.test(k)) return;
+           const nextVal = String(v ?? '');
+           const curVal = String(updatedRow[k] || '').trim();
+           if (preserveExisting && curVal !== '') return;
+           updatedRow[k] = nextVal;
+         });
+       } else if (cellsArr) {
+         cellsArr.forEach((v: any, ci: number) => {
+           const k = `col${ci + 1}`;
+           const nextVal = String(v ?? '');
+           if (!nextVal) return;
+           const curVal = String(updatedRow[k] || '').trim();
+           if (preserveExisting && curVal !== '') return;
+           updatedRow[k] = nextVal;
+         });
+       }
+       nextRows[idx] = updatedRow;
+       appliedCount++;
+     });
+
+     return { nextRows, appliedCount, skippedLocked };
   };
 
   const sanitizeNewRows = (existingRows: any[], proposedNewRows: any[]): any[] => {
@@ -5455,7 +5875,43 @@ Kthe VETËM JSON të vlefshëm pa koodblock markdown!`;
      let blockReason = "";
      
      pendingAiActions.forEach((act: any) => {
-         if (act.type === 'CREATE_DOCUMENT') {
+         if (act.type === 'MERGE_DOCUMENT_ROWS' && Array.isArray(act.updates)) {
+             const onlineDoc = selectedOnlineDocRef.current || selectedOnlineDoc;
+             const targetDocId = act.documentId || ((onlineViewRef.current || onlineView) && onlineDoc ? onlineDoc.id : activeDocIdRef.current);
+             const localTargetDoc = documents.find(d => d.id === targetDocId);
+             const isOnlineTarget = Boolean(onlineDoc && onlineDoc.id === targetDocId && (onlineViewRef.current || onlineView));
+             const targetDoc = (isOnlineTarget ? onlineDoc : null) || localTargetDoc;
+
+             if (targetDoc) {
+                const { nextRows, appliedCount, skippedLocked } = applyAiMergeUpdatesToDoc(targetDoc, act.updates);
+                if (skippedLocked > 0) {
+                   showToast(t(`🔒 ${skippedLocked} rreshta të kyçur u ruajtën të paprekur!`, `🔒 ${skippedLocked} locked row(s) preserved unchanged!`));
+                }
+                if (isOnlineTarget && onlineDocUpdateRef.current) {
+                   const updatedOnline = { ...targetDoc, rows: nextRows, updatedAt: new Date().toISOString() };
+                   onlineDocUpdateRef.current(updatedOnline, true);
+                }
+                if (localTargetDoc) {
+                   setDocuments(prevDocs => {
+                       const next = prevDocs.map(d =>
+                           d.id === targetDocId ? { ...d, rows: nextRows, updatedAt: new Date().toISOString() } : d
+                       );
+                       latestDocsRef.current = next;
+                       saveDocsLocalSafe(next);
+                       markPendingSync();
+                       syncWithGoogleCloud(next, true);
+                       return next;
+                   });
+                   if (targetDocId === activeDocIdRef.current) {
+                       latestRowsRef.current = nextRows;
+                       setRows(nextRows);
+                   }
+                }
+                hasAppliedAny = true;
+                showToast(t(`✅ U shkruan ${appliedCount} rreshta pa prishur shënimet dhe mediat ekzistuese!`, `✅ Updated ${appliedCount} row(s) without affecting existing notes or media!`));
+             }
+         }
+         else if (act.type === 'CREATE_DOCUMENT') {
              const newDocId = `doc-${Date.now()}-${Math.random().toString(36).substr(2, 9)}`;
              const finalTitle = act.title || `Bllok i Ri AI`;
              
@@ -5493,12 +5949,13 @@ Kthe VETËM JSON të vlefshëm pa koodblock markdown!`;
              const targetDoc = documents.find(d => d.id === act.documentId);
              let finalNewRows = act.newRows;
              
-             if (targetDoc) {
+             if (targetDoc && act.newRows) {
+                 finalNewRows = mergeRowsPreservingExisting(targetDoc.rows, act.newRows);
                  const hasProtectedRows = targetDoc.rows.some(r => r.status === 'ok' || r.status === 'blue' || r.status === 'yellow' || r.status === 'x' || r.status === 'lock');
-                  if (hasProtectedRows && act.newRows) {
-                      finalNewRows = sanitizeNewRows(targetDoc.rows, act.newRows);
-                      showToast(t("🔒 Shënimet/Rreshtat me Kyç (Jeshil, Blu, Kuq, Verdhë) u ruajtën pa u ndryshuar!", "🔒 Locked rows (Green, Blue, Red, Yellow) were preserved unchanged!"));
-                  }
+                 if (hasProtectedRows) {
+                     finalNewRows = sanitizeNewRows(targetDoc.rows, finalNewRows);
+                     showToast(t("🔒 Shënimet/Rreshtat me Kyç (Jeshil, Blu, Kuq, Verdhë) u ruajtën pa u ndryshuar!", "🔒 Locked rows (Green, Blue, Red, Yellow) were preserved unchanged!"));
+                 }
              }
              
              setDocuments(prevDocs => {
@@ -5533,12 +5990,13 @@ Kthe VETËM JSON të vlefshëm pa koodblock markdown!`;
              const targetDoc = documents.find(d => d.id === act.documentId);
              let finalNewRows = act.newRows;
              
-             if (targetDoc) {
+             if (targetDoc && act.newRows) {
+                 finalNewRows = mergeRowsPreservingExisting(targetDoc.rows, act.newRows);
                  const hasProtectedRows = targetDoc.rows.some(r => r.status === 'ok' || r.status === 'blue' || r.status === 'yellow' || r.status === 'x' || r.status === 'lock');
-                  if (hasProtectedRows && act.newRows) {
-                      finalNewRows = sanitizeNewRows(targetDoc.rows, act.newRows);
-                      showToast(t("🔒 Shënimet/Rreshtat me Kyç (Jeshil, Blu, Kuq, Verdhë) u ruajtën pa u ndryshuar!", "🔒 Locked rows (Green, Blue, Red, Yellow) were preserved unchanged!"));
-                  }
+                 if (hasProtectedRows) {
+                     finalNewRows = sanitizeNewRows(targetDoc.rows, finalNewRows);
+                     showToast(t("🔒 Shënimet/Rreshtat me Kyç (Jeshil, Blu, Kuq, Verdhë) u ruajtën pa u ndryshuar!", "🔒 Locked rows (Green, Blue, Red, Yellow) were preserved unchanged!"));
+                 }
              }
              
              setDocuments(prevDocs => {
@@ -9981,7 +10439,7 @@ const exportChatResponseToPdf = async () => {
      }
      return { blob: new Blob([bytes], { type: mimeType }), mimeType };
   };
-  const resolveMediaDataUrl = async (rawVal: string, rowId?: string, fileName?: string): Promise<string | null> => {
+  const resolveMediaDataUrl = async (rawVal: string, rowId?: string, fileName?: string, kindHint?: 'image' | 'audio' | 'pdf'): Promise<string | null> => {
      if (!rawVal || typeof rawVal !== 'string') return null;
      if (rawVal.startsWith('data:') || rawVal.startsWith('http') || rawVal.startsWith('blob:')) {
        return rawVal;
@@ -9999,20 +10457,35 @@ const exportChatResponseToPdf = async () => {
        return null;
      }
      if (rawVal.startsWith('__idb_media__:')) {
+       const pickField = (mr: any): string | null => {
+         if (!mr) return null;
+         const valid = (v: any) => typeof v === 'string' && v.length > 0 && !v.startsWith('__idb_media__:') && !v.startsWith('__fschunk__:');
+         if (kindHint === 'pdf' && valid(mr.pdf)) return mr.pdf;
+         if (kindHint === 'image' && valid(mr.image)) return mr.image;
+         if (kindHint === 'audio' && valid(mr.audio)) return mr.audio;
+         if (fileName) {
+           if (mr.pdfName === fileName && valid(mr.pdf)) return mr.pdf;
+           if (mr.imageName === fileName && valid(mr.image)) return mr.image;
+           if (mr.audioName === fileName && valid(mr.audio)) return mr.audio;
+         }
+         if (rawVal.endsWith(':pdf') && valid(mr.pdf)) return mr.pdf;
+         if (rawVal.endsWith(':image') && valid(mr.image)) return mr.image;
+         if (rawVal.endsWith(':audio') && valid(mr.audio)) return mr.audio;
+         if (valid(mr.image)) return mr.image;
+         if (valid(mr.pdf)) return mr.pdf;
+         if (valid(mr.audio)) return mr.audio;
+         return null;
+       };
        const findMatchInDocs = (docsArr: GridDocument[] | null | undefined): string | null => {
          if (!Array.isArray(docsArr)) return null;
          for (const d of docsArr) {
            if (!Array.isArray(d?.rows)) continue;
            const mr = d.rows.find((rx: any) =>
              (rowId && rx?.id === rowId) ||
-             (fileName && ((rx?.imageName && rx.imageName === fileName) || (rx?.audioName && rx.audioName === fileName)))
+             (fileName && ((rx?.imageName && rx.imageName === fileName) || (rx?.audioName && rx.audioName === fileName) || (rx?.pdfName && rx.pdfName === fileName)))
            );
-           if (mr?.image && typeof mr.image === 'string' && !mr.image.startsWith('__idb_media__:') && !mr.image.startsWith('__fschunk__:')) {
-             return mr.image;
-           }
-           if (mr?.audio && typeof mr.audio === 'string' && !mr.audio.startsWith('__idb_media__:') && !mr.audio.startsWith('__fschunk__:')) {
-             return mr.audio;
-           }
+           const picked = pickField(mr);
+           if (picked) return picked;
          }
          return null;
        };
@@ -12782,6 +13255,7 @@ const exportChatResponseToPdf = async () => {
         }
      };
      onlineRowMediaRemoveRef.current = handleOnlineRowMediaRemove;
+     onlineDocUpdateRef.current = applyOnlineDocUpdate;
      const addOnlineRow = () => {
         if (!selectedOnlineDoc) return;
         const newRow = { id: `row-${Date.now()}`, status: 'none', image: '' };
@@ -18698,6 +19172,7 @@ const exportChatResponseToPdf = async () => {
                                    <div key={idx} className={`p-2.5 rounded-lg border ${isDark ? "bg-zinc-950 border-zinc-800" : "bg-white border-zinc-200"}`}>
                                       <div className="font-semibold text-zinc-400 uppercase text-[10px] tracking-wider mb-1">
                                          {t('Veprimi:', 'Action:')} {
+                                            act.type === 'MERGE_DOCUMENT_ROWS' ? t('SHKRIM I SIGURT NË RRESHTA (PA PRISHUR SHËNIMET)', 'SAFE ROW MERGE (PRESERVING NOTES)') :
                                             act.type === 'CREATE_DOCUMENT' ? t('KRIJIM BLLOKU TË RI', 'CREATE NEW BLOCK') : 
                                             act.type === 'DELETE_DOCUMENT' ? t('FSHIRJE BLLOKU', 'DELETE BLOCK') : 
                                             act.type.startsWith('EXPORT_') ? t('SHKARKO/EKSPORT DOKUMENTI', 'DOWNLOAD/EXPORT DOCUMENT') : 
@@ -18706,6 +19181,7 @@ const exportChatResponseToPdf = async () => {
                                       </div>
                                       <div className={`text-sm font-bold ${isDark ? "text-white" : "text-zinc-800"}`}>
                                          {act.title || (
+                                            act.type === 'MERGE_DOCUMENT_ROWS' ? t('Plotësim i sigurt i rreshtave ekzistues', 'Safe update of existing rows') :
                                             act.type === 'EXPORT_PDF' ? t('Shkarko si PDF', 'Download as PDF') :
                                             act.type === 'EXPORT_CSV' ? t('Shkarko si CSV', 'Download as CSV') :
                                             act.type === 'EXPORT_TXT' ? t('Shkarko si TXT', 'Download as TXT') :
@@ -18727,6 +19203,21 @@ const exportChatResponseToPdf = async () => {
                                             + {act.rows.length} {t('rreshta të dhënash për hartim', 'data rows to generate')}
                                          </div>
                                       )}
+                                      {act.type === 'MERGE_DOCUMENT_ROWS' && Array.isArray(act.updates) && (
+                                         <div className="mt-1.5 flex flex-col gap-1">
+                                            <div className="text-emerald-500 font-medium">
+                                               + {act.updates.length} {t('rreshta për plotësim/përditësim të sigurt', 'row(s) to safely fill/update')}
+                                            </div>
+                                            {act.updates.slice(0, 4).map((u: any, uIdx: number) => (
+                                               <div key={uIdx} className={`px-2 py-1 rounded text-[11px] truncate ${isDark ? "bg-zinc-900 text-zinc-300" : "bg-zinc-50 text-zinc-700"}`}>
+                                                  {u.rowNumber ? `#${u.rowNumber} ` : ''}{u.matchName ? `(${u.matchName}) ` : ''}→ {Object.entries(u.cells || {}).map(([k, v]) => `${k}: ${String(v)}`).join(' · ')}
+                                               </div>
+                                            ))}
+                                            {act.updates.length > 4 && (
+                                               <div className="text-[10px] text-zinc-500">+{act.updates.length - 4} {t('të tjera...', 'more...')}</div>
+                                            )}
+                                         </div>
+                                      )}
                                    </div>
                                 ))}
                              </div>
@@ -18744,8 +19235,25 @@ const exportChatResponseToPdf = async () => {
                                  <button
                                     type="button"
                                     onClick={() => {
-                                       const act = pendingAiActions.find(a => a.type === 'CREATE_DOCUMENT' || a.type === 'UPDATE_DOCUMENT_ROWS');
+                                       const act = pendingAiActions.find(a => a.type === 'MERGE_DOCUMENT_ROWS' || a.type === 'CREATE_DOCUMENT' || a.type === 'UPDATE_DOCUMENT_ROWS');
                                        if (act) {
+                                          if (act.type === 'MERGE_DOCUMENT_ROWS' && Array.isArray(act.updates)) {
+                                             const onlineDoc = selectedOnlineDocRef.current || selectedOnlineDoc;
+                                             const targetDocId = act.documentId || ((onlineViewRef.current || onlineView) && onlineDoc ? onlineDoc.id : activeDocIdRef.current);
+                                             const localTargetDoc = documents.find(d => d.id === targetDocId);
+                                             const isOnlineTarget = Boolean(onlineDoc && onlineDoc.id === targetDocId && (onlineViewRef.current || onlineView));
+                                             const targetDoc = (isOnlineTarget ? onlineDoc : null) || localTargetDoc;
+                                             if (targetDoc) {
+                                                const { nextRows } = applyAiMergeUpdatesToDoc(targetDoc, act.updates);
+                                                setAiPreviewDoc({
+                                                   id: targetDoc.id,
+                                                   title: `${targetDoc.title} (${t('Parapamje AI', 'AI Preview')})`,
+                                                   headers: targetDoc.headers,
+                                                   rows: nextRows
+                                                });
+                                                return;
+                                             }
+                                          }
                                           setAiPreviewDoc({
                                              id: act.documentId || 'ai-proposed',
                                              title: act.title || t('Parapamje Shënimesh AI', 'AI Notes Preview'),
@@ -18771,43 +19279,95 @@ const exportChatResponseToPdf = async () => {
                        )}
                     </div>
                  ) : (
-                   <div className="flex items-center justify-center min-h-[160px]">
+                   <div className="flex flex-col items-center justify-center min-h-[160px] gap-3">
                        <div className={`px-5 py-4 rounded-2xl text-sm sm:text-base font-medium text-center border ${isDark ? "bg-zinc-800/80 border-zinc-700 text-zinc-200" : "bg-zinc-50 border-zinc-200 text-zinc-700"}`}>
                           {t("Përshëndetje, si mund t'ju ndihmoj?", 'Hello, how can I help you?', 'Γεια σας, πώς μπορώ να σας βοηθήσω;')}
                        </div>
+                       <button
+                          type="button"
+                          disabled={isAiThinking}
+                          onClick={() => askAi(
+                            t(
+                              'Skano skedarët Media (PDF, Foto JPG/PNG, Audio MP3/M4A) në rreshtat e dokumentit aktiv dhe shkruaj ose plotëso tekstin në rreshtin përkatës sipas emrit të shënimit ose medias pa prishur shënimet ekzistuese.',
+                              'Scan Media files (PDF, JPG/PNG images, MP3/M4A audio) in the active document rows and write or fill text into the matching row by note name or media without altering existing notes.'
+                            ),
+                            { forceScanRowMedia: true }
+                          )}
+                          className={`px-3.5 py-2 rounded-xl border text-xs font-bold flex items-center gap-2 transition-all active:scale-95 disabled:opacity-50 ${
+                            isDark ? "bg-accent-600/20 hover:bg-accent-600/30 border-accent-500/40 text-accent-300" : "bg-accent-50 hover:bg-accent-100 border-accent-300 text-accent-700"
+                          }`}
+                       >
+                          <Sparkles className="w-4 h-4 shrink-0" />
+                          <span>{t('Skano Mediat e Rreshtave (PDF / Foto / Audio)', 'Scan Row Media (PDF / Photo / Audio)')}</span>
+                       </button>
                    </div>
                 )}
              </div>
              <div className={`p-4 pb-[max(1rem,env(safe-area-inset-bottom))] border-t flex flex-col gap-2 shrink-0 ${isDark ? "border-zinc-800" : "border-zinc-200"}`}>
-                {(aiChatImage || aiChatAudio) && (
-                   <div className="flex items-center gap-2 mb-2 flex-wrap">
+                {(aiChatImage || aiChatPdf || aiChatAudio) && (
+                   <div className="flex items-center gap-2 mb-1 flex-wrap">
                       {aiChatImage && (
-                          <div className="relative group">
-                             <img src={aiChatImage} className="h-14 w-14 object-cover rounded shadow ring-1 ring-zinc-500/30" />
-                             <button onClick={() => setAiChatImage(null)} className="absolute -top-2 -right-2 bg-red-500 text-white rounded-full p-0.5 shadow">
+                          <div className={`relative group flex items-center gap-2 p-1.5 pr-2.5 rounded-lg border text-xs ${isDark ? "bg-zinc-800 border-zinc-700 text-zinc-200" : "bg-zinc-100 border-zinc-200 text-zinc-700"}`}>
+                             <img src={aiChatImage} alt={aiChatImageName || 'image'} className="h-10 w-10 object-cover rounded shadow ring-1 ring-zinc-500/30" />
+                             <span className="max-w-[120px] truncate font-medium">{aiChatImageName || t('Foto gati', 'Image ready')}</span>
+                             <button type="button" onClick={() => { setAiChatImage(null); setAiChatImageName(''); }} className="bg-red-500 text-white rounded-full p-0.5 shadow hover:bg-red-600">
                                 <X className="w-3 h-3" />
                              </button>
                           </div>
                       )}
+                      {aiChatPdf && (
+                          <div className={`flex items-center gap-2 p-2 rounded-lg border text-xs ${isDark ? "bg-zinc-800 border-red-500/40 text-zinc-200" : "bg-red-50 border-red-200 text-zinc-800"}`}>
+                             <FileText className="w-4 h-4 text-red-500 shrink-0" />
+                             <span className="max-w-[150px] truncate font-semibold">{aiChatPdfName || 'dokument.pdf'}</span>
+                             <span className="text-[10px] opacity-70">{Math.max(1, Math.round((aiChatPdf.length * 0.75) / 1024))} KB</span>
+                             <button type="button" onClick={() => { setAiChatPdf(null); setAiChatPdfName(''); }} className="text-red-500 hover:text-red-600"><X className="w-3.5 h-3.5"/></button>
+                          </div>
+                      )}
                       {aiChatAudio && (
-                          <div className={`flex items-center gap-2 p-2 rounded-lg text-xs ${isDark ? "bg-zinc-800 text-zinc-300" : "bg-zinc-100 text-zinc-700"}`}>
-                             <Mic className="w-4 h-4 text-accent-500" /> {t('Audio gati', 'Audio ready')}
-                             <button onClick={() => setAiChatAudio(null)} className="text-red-500 hover:text-red-600"><X className="w-3 h-3"/></button>
+                          <div className={`flex items-center gap-2 p-2 rounded-lg border text-xs ${isDark ? "bg-zinc-800 border-emerald-500/40 text-zinc-200" : "bg-emerald-50 border-emerald-200 text-zinc-800"}`}>
+                             <Music className="w-4 h-4 text-emerald-500 shrink-0" />
+                             <span className="max-w-[140px] truncate font-semibold">{aiChatAudioName || t('Audio gati', 'Audio ready')}</span>
+                             <span className="text-[10px] opacity-70">{Math.max(1, Math.round((aiChatAudio.length * 0.75) / 1024))} KB</span>
+                             <button type="button" onClick={() => { setAiChatAudio(null); setAiChatAudioName(''); }} className="text-red-500 hover:text-red-600"><X className="w-3.5 h-3.5"/></button>
                           </div>
                       )}
                    </div>
                 )}
                 <div className="flex flex-col sm:flex-row items-center gap-2">
-                   <div className="flex items-center gap-2 w-full sm:w-auto order-last sm:order-none">
-                       <label className={`cursor-pointer p-2 rounded-xl border transition-colors flex-1 sm:flex-none flex justify-center items-center ${isDark ? "bg-zinc-900 border-zinc-700 bg-zinc-700 text-white hover:bg-zinc-600 shadow-sm font-bold" : "bg-zinc-50 border-zinc-300 hover:bg-zinc-100 text-zinc-600"}`} title={t("Bashkëngjit Imazh", "Attach Image")}>
+                   <div className="flex items-center gap-1.5 w-full sm:w-auto order-last sm:order-none">
+                       <label className={`cursor-pointer p-2 rounded-xl border transition-colors flex-1 sm:flex-none flex justify-center items-center ${isDark ? "bg-zinc-700 border-zinc-600 text-white hover:bg-zinc-600 shadow-sm font-bold" : "bg-zinc-50 border-zinc-300 hover:bg-zinc-100 text-zinc-600"}`} title={t("Bashkëngjit Imazh (JPG/PNG)", "Attach Image (JPG/PNG)")}>
                          <ImagePlus className="w-5 h-5" />
-                         <input type="file" accept="image/jpeg, image/png" className="hidden" onClick={() => { externalNavUntilRef.current = Date.now() + 60000; }} onChange={handleAiChatImageUpload} />
+                         <input type="file" accept="image/jpeg, image/png, .jpg, .jpeg, .png" className="hidden" onClick={(e) => { (e.currentTarget as HTMLInputElement).value = ''; externalNavUntilRef.current = Date.now() + 60000; }} onChange={handleAiChatImageUpload} />
                        </label>
-                       <button 
-                          onClick={isRecordingMime ? stopRecordingAiAudio : startRecordingAiAudio} 
-                          className={`p-2 rounded-xl border transition-colors flex-1 sm:flex-none flex justify-center items-center ${isRecordingMime ? "bg-red-500 text-white shadow-lg shadow-red-500/20 border-red-500 animate-pulse" : (isDark ? "bg-zinc-900 border-zinc-700 bg-zinc-700 text-white hover:bg-zinc-600 shadow-sm font-bold" : "bg-zinc-50 border-zinc-300 hover:bg-zinc-100 text-zinc-600")}`} 
+                       <label className={`cursor-pointer p-2 rounded-xl border transition-colors flex-1 sm:flex-none flex justify-center items-center ${isDark ? "bg-zinc-700 border-zinc-600 text-red-400 hover:bg-zinc-600 shadow-sm font-bold" : "bg-zinc-50 border-zinc-300 hover:bg-red-50 text-red-600"}`} title={t("Ngarko PDF për analizë AI", "Upload PDF for AI analysis")}>
+                         <FileText className="w-5 h-5" />
+                         <input type="file" accept="application/pdf,.pdf" className="hidden" onClick={(e) => { (e.currentTarget as HTMLInputElement).value = ''; externalNavUntilRef.current = Date.now() + 60000; }} onChange={handleAiChatPdfUpload} />
+                       </label>
+                       <label className={`cursor-pointer p-2 rounded-xl border transition-colors flex-1 sm:flex-none flex justify-center items-center ${isDark ? "bg-zinc-700 border-zinc-600 text-emerald-400 hover:bg-zinc-600 shadow-sm font-bold" : "bg-zinc-50 border-zinc-300 hover:bg-emerald-50 text-emerald-600"}`} title={t("Ngarko Audio (MP3/M4A/WAV) për analizë AI", "Upload Audio (MP3/M4A/WAV) for AI analysis")}>
+                         <Music className="w-5 h-5" />
+                         <input type="file" accept="audio/*,.mp3,.m4a,.amr,.mp4,.aac,.wav,.ogg" className="hidden" onClick={(e) => { (e.currentTarget as HTMLInputElement).value = ''; externalNavUntilRef.current = Date.now() + 60000; }} onChange={handleAiChatAudioUpload} />
+                       </label>
+                       <button
+                          type="button"
+                          onClick={isRecordingMime ? stopRecordingAiAudio : startRecordingAiAudio}
+                          className={`p-2 rounded-xl border transition-colors flex-1 sm:flex-none flex justify-center items-center ${isRecordingMime ? "bg-red-500 text-white shadow-lg shadow-red-500/20 border-red-500 animate-pulse" : (isDark ? "bg-zinc-700 border-zinc-600 text-white hover:bg-zinc-600 shadow-sm font-bold" : "bg-zinc-50 border-zinc-300 hover:bg-zinc-100 text-zinc-600")}`}
                           title={t("Regjistro Zërin", "Record Voice")}>
                          {isRecordingMime ? <MicOff className="w-5 h-5" /> : <Mic className="w-5 h-5" />}
+                       </button>
+                       <button
+                          type="button"
+                          disabled={isAiThinking}
+                          onClick={() => askAi(
+                            t(
+                              'Skano skedarët Media (PDF, Foto, Audio) në rreshtat e dokumentit aktiv dhe shkruaj ose analizo rreshtin përkatës pa prishur shënimet ekzistuese.',
+                              'Scan Media files (PDF, Photo, Audio) in active document rows and fill or analyze the matching row without altering existing notes.'
+                            ),
+                            { forceScanRowMedia: true }
+                          )}
+                          className={`p-2 rounded-xl border transition-colors flex-1 sm:flex-none flex justify-center items-center disabled:opacity-50 ${isDark ? "bg-zinc-700 border-zinc-600 text-amber-400 hover:bg-zinc-600 shadow-sm font-bold" : "bg-zinc-50 border-zinc-300 hover:bg-amber-50 text-amber-600"}`}
+                          title={t("Skano Mediat e Rreshtave (PDF / Foto / Audio)", "Scan Row Media (PDF / Photo / Audio)")}
+                       >
+                         <Sparkles className="w-5 h-5" />
                        </button>
                    </div>
                    <div className="flex items-center gap-2 w-full flex-1">
@@ -18816,7 +19376,7 @@ const exportChatResponseToPdf = async () => {
                           className={`flex-1 min-w-0 px-4 py-2.5 rounded-xl border focus:outline-none focus:border-accent-500 transition-colors ${
                              isDark ? "bg-zinc-950 border-zinc-700 text-white placeholder-zinc-500" : "bg-white border-zinc-300 text-zinc-900 placeholder-zinc-400"
                           }`}
-                          placeholder={t("Shkruani pyetjen...", "Type a question...")}
+                          placeholder={t("Shkruani pyetjen ose kërkoni skanim Media...", "Type a question or request Media scan...")}
                           value={aiChatInput}
                           onChange={e => {
                               const val = e.target.value;
@@ -18825,7 +19385,7 @@ const exportChatResponseToPdf = async () => {
                           }}
                           onKeyDown={e => { if(e.key === 'Enter') askAi(); }}
                        />
-                       <button onClick={() => askAi()} disabled={isAiThinking || (!aiChatInput.trim() && !aiChatImage && !aiChatAudio)} className="px-4 py-2.5 bg-accent-600 hover:bg-accent-500 text-white font-medium rounded-xl transition-colors disabled:opacity-50 disabled:cursor-not-allowed shadow-lg shadow-accent-600/20 flex items-center justify-center min-w-[64px] shrink-0">
+                       <button onClick={() => askAi()} disabled={isAiThinking || (!aiChatInput.trim() && !aiChatImage && !aiChatPdf && !aiChatAudio)} className="px-4 py-2.5 bg-accent-600 hover:bg-accent-500 text-white font-medium rounded-xl transition-colors disabled:opacity-50 disabled:cursor-not-allowed shadow-lg shadow-accent-600/20 flex items-center justify-center min-w-[64px] shrink-0">
                            {isAiThinking ? <Loader2 className="w-5 h-5 animate-spin"/> : t("Pyet", "Ask")}
                        </button>
                    </div>
@@ -24778,16 +25338,29 @@ const exportChatResponseToPdf = async () => {
                      </button>
                   </div>
                </div>
-               <div className="flex-1 bg-zinc-950/60 overflow-hidden flex flex-col">
-                  <iframe
-                     src={dataUrlToPlayableSrc(previewPdf, 'application/pdf')}
-                     title={previewPdfMeta?.fileName || 'PDF Viewer'}
-                     className="w-full flex-1 border-0 bg-white"
-                  />
-                  <div className={`px-3 py-1.5 border-t text-[11px] flex items-center justify-between gap-2 shrink-0 ${isDark ? "bg-zinc-950 border-zinc-800 text-zinc-400" : "bg-zinc-50 border-zinc-200 text-zinc-600"}`}>
-                     <span className="truncate">{t('Nëse PDF nuk shfaqet brenda dritares në Android, klikoni "Shkarko" për ta hapur.', 'If the inline PDF preview is blank on mobile, tap "Download" to open it.', 'Αν η προεπισκόπηση PDF δεν εμφανίζεται, πατήστε «Λήψη» για άνοιγμα.')}</span>
-                  </div>
-               </div>
+               <PdfCanvasViewer
+                  dataUrl={previewPdf}
+                  fileName={previewPdfMeta?.fileName || 'dokument.pdf'}
+                  isDark={isDark}
+                  t={t}
+                  onDownload={() => handleDownloadRowMedia(previewPdf, previewPdfMeta?.fileName || 'dokument.pdf', 'pdf')}
+                  onAnalyzeWithAi={() => {
+                     const pdfData = previewPdf;
+                     const pdfFileName = previewPdfMeta?.fileName || 'dokument.pdf';
+                     setPreviewPdf(null);
+                     setPreviewPdfMeta(null);
+                     setAiChatPdf(pdfData);
+                     setAiChatPdfName(pdfFileName);
+                     setAiChatModal(true);
+                     void askAi(
+                        t(
+                           `Analizo dokumentin PDF "${pdfFileName}" dhe nxirr të dhënat kryesore ose shkruaji në rreshtin përkatës pa prishur shënimet ekzistuese.`,
+                           `Analyze the PDF document "${pdfFileName}" and extract the key data or write it into the matching row without modifying existing notes.`
+                        ),
+                        { overridePdf: pdfData, overridePdfName: pdfFileName }
+                     );
+                  }}
+               />
             </div>
          </div>
       )}

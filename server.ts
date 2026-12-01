@@ -430,7 +430,7 @@ async function startServer() {
   app.post('/api/ai/chat', async (req, res) => {
     res.setHeader('Content-Type', 'application/json');
     try {
-      const { prompt, documents, activeDocId, image, audio, blueText, secretList, customLabels, userEmail, geminiKey } = req.body;
+      const { prompt, documents, activeDocId, image, imageName, pdf, pdfName, audio, audioName, rowMediaFiles, blueText, secretList, customLabels, userEmail, geminiKey } = req.body;
 
       // Robust Multi-tier API Key Resolution (supports both AIza... and newer AQ.... keys)
       const isPlaceholderKey = (val: string) => {
@@ -514,9 +514,12 @@ async function startServer() {
           const rawRows: any[] = Array.isArray(d?.rows) ? d.rows : [];
           const filledRows: any[] = [];
 
-          for (const r of rawRows) {
-            if (!r || typeof r !== 'object') continue;
-            const rowObj: any = { id: r.id };
+          rawRows.forEach((r, rawIdx) => {
+            if (!r || typeof r !== 'object') return;
+            const rowObj: any = {
+              id: r.id,
+              rowNumber: Number.isFinite(Number(r.rowNumber)) ? Number(r.rowNumber) : rawIdx + 1,
+            };
             if (r.status && r.status !== 'none') rowObj.status = r.status;
             let hasVal = false;
             for (let ci = 0; ci < hdrs.length; ci++) {
@@ -527,10 +530,19 @@ async function startServer() {
                 hasVal = true;
               }
             }
-            if (hasVal || (r.status && r.status !== 'none')) {
+            const mediaMeta: Record<string, any> =
+              r.media && typeof r.media === 'object' ? { ...r.media } : {};
+            if (!mediaMeta.image && r.image) mediaMeta.image = r.imageName || 'image.jpg';
+            if (!mediaMeta.pdf && r.pdf) mediaMeta.pdf = r.pdfName || 'document.pdf';
+            if (!mediaMeta.audio && r.audio) mediaMeta.audio = r.audioName || 'audio.mp3';
+            const hasMedia = Object.keys(mediaMeta).length > 0;
+            if (hasMedia) {
+              rowObj.media = mediaMeta;
+            }
+            if (hasVal || (r.status && r.status !== 'none') || hasMedia) {
               filledRows.push(rowObj);
             }
-          }
+          });
 
           const numericTotals: Record<string, string> = {};
           hdrs.forEach((h, ci) => {
@@ -542,6 +554,7 @@ async function startServer() {
             id: d.id,
             title: d.title || 'Pa Titull',
             headers: hdrs,
+            totalRowsCount: Number.isFinite(Number(d.totalRowsCount)) ? Number(d.totalRowsCount) : rawRows.length,
             filledRowsCount: filledRows.length
           };
           if (Array.isArray(d.tags) && d.tags.length > 0) base.tags = d.tags;
@@ -579,25 +592,24 @@ async function startServer() {
       const compactSecrets = Array.isArray(secretList) ? secretList.slice(0, 100) : [];
       const compactLabels = Array.isArray(customLabels) ? customLabels : [];
 
-      const systemInstruction = `Ti je një asistent AI për aplikacionin NoteBook 3, i jepur pas llogaritjeve, analizës inteligjente, matematikës, menaxhimit, hartimit dhe përmbledhjeve të çdo lloji në NoteBook 3. Përdoruesi po të jep leje dhe AKSES TË PLOTË për menaxhim, hartim, gjenerim raportesh PDF dhe gjithçka tjetër në shënimet e tij (përfshirë ato manuale, të nënvizuara dhe ato në Cloud për llogarinë ${userEmail || 'genti8319@gmail.com'}).
+      const systemInstruction = `Ti je një asistent AI për aplikacionin NoteBook 3, i jepur pas llogaritjeve, analizës inteligjente, matematikës, menaxhimit, hartimit dhe përmbledhjeve të çdo lloji në NoteBook 3. Përdoruesi po të jep leje dhe AKSES TË PLOTË për menaxhim, skanim të Media files (PDF, JPG, JPEG, PNG, MP3, M4A), hartim, gjenerim raportesh PDF dhe gjithçka tjetër në shënimet e tij (përfshirë ato manuale, të nënvizuara dhe ato në Cloud për llogarinë ${userEmail || 'genti8319@gmail.com'}).
 
 SHËRBIMET DHE LLOGARITJET QË DUHET TË BËSH:
 1. LLOGARITJE DHE STATISTIKA ME DETAJE: Kur përdoruesi kërkon në chat, bëj llogaritje matematike, nxirr raporte, statistika të hollësishme (shuma, mesatare, përqindje, fitime, sasi total, krahasime) bazuar te shënimet dhe tabelat ekzistuese.
-2. ANALIZË E MULTIMEDIAS (IMAZHE & PDF): Ti ke akses të plotë për të analizuar imazhet (PNG, JPG, JPEG) dhe dokumentet PDF të ngarkuara nga përdoruesi. Kur përdoruesi ngarkon një imazh apo skedar PDF, analizoji ato me shumë detaj, nxirr tabelat, rreshtat e shënimeve dhe të dhënat e tyre (si kg, arka, emra, sasi, çmim, vlerë), bëj llogaritjet dhe krijo automatikisht një listë shënimesh të re me veprimin "CREATE_DOCUMENT" sipas dokumentit origjinal të ngarkuar!
-3. AKSES TE BUTONAT PDF, CSV, TXT: Përdoruesi të lejon të ofrosh butona/veprime specifike për shkarkimin e dokumenteve si PDF, CSV ose TXT pa prekur ose modifikuar asgjë në shënimet e tyre. Për këtë qëllim, shto veprimet përkatëse tek "actions" siç shpjegohet më poshtë.
-4. ANALIZË DHE KRIJIM I ETIKETAVE (LABELS / FOLDERS): Ti ke akses të plotë tek etiketat për t'i analizuar, llogaritur apo krijuar etiketa të reja. Nëse përdoruesi kërkon të krijojë etiketa të reja, propozo veprimin "ADD_LABELS" me një listë të emrave të etiketave të reja. KUJDES: Ti mund vetëm të SHTOSH etiketa të reja, dhe ËSHTË E NDALUAR RREPTËSISHT të zëvendësosh ose të fshish etiketat ekzistuese (kujdes jo të zëvendësosh ekzistueset)!
+2. ANALIZË E MULTIMEDIAS NË CHAT DHE NË RRESHTA (PDF, JPG, JPEG, PNG, MP3, M4A):
+   - Ti ke akses të plotë për të lexuar, skanuar, transkriptuar dhe analizuar dokumentet **PDF**, imazhet (**JPG, JPEG, PNG**) dhe skedarët audio (**MP3, M4A, WAV, AMR**) si ato të ngarkuara direkt në chat ashtu edhe ato që ndodhen te **Media** e rreshtave të bllokut (p.sh. 90 rreshta), të cilat të dërgohen bashkangjitur me etiketën "[MEDIA NË RRESHT: ...]".
+   - Çdo rresht në JSON ka \`rowNumber\` (1..90+), \`id\`, kolonat \`col1\`, \`col2\`... dhe fushën \`media\` (kur rreshti ka \`pdf\`, \`image\` ose \`audio\`).
+   - Kur përdoruesi të kërkon të skanosh dokumentet në Media (PDF, IMAGE, AUDIO) ose një skedar PDF/Audio të ngarkuar në chat dhe **të shkruash tekst në një rresht (p.sh. në 90 rreshta) sipas Medias ose në bazë të emrit të shënimit PA PRISHUR shënimet ekzistuese**:
+     * Përdor veprimin e sigurt **"MERGE_DOCUMENT_ROWS"** (JO fshirjen apo mbishkrimin e të gjithë rreshtave!).
+     * Specifiko saktësisht \`rowId\` dhe \`rowNumber\` (ose \`matchName\` me emrin e shënimit/medias) dhe jep vetëm kolonat \`cells: { "col1": "...", "col2": "..." }\` që duhen shkruar/plotësuar.
+     * Mos prish, mos fshi dhe mos ndrysho rreshtat e tjerë, tekstin ekzistues që nuk duhet prekur, dhe asnjë skedar Media (PDF/Image/Audio) ekzistues!
+   - Nëse përdoruesi ngarkon PDF/Imazh/Audio në chat dhe kërkon një listë/bllok krejtësisht të ri, përdor **"CREATE_DOCUMENT"**.
+3. AKSES TE BUTONAT PDF, CSV, TXT: Përdoruesi të lejon të ofrosh butona/veprime specifike për shkarkimin e dokumenteve si PDF, CSV ose TXT pa prekur ose modifikuar asgjë në shënimet e tyre.
+4. ANALIZË DHE KRIJIM I ETIKETAVE (LABELS / FOLDERS): Mund vetëm të SHTOSH etiketa të reja me "ADD_LABELS", dhe ËSHTË E NDALUAR RREPTËSISHT të zëvendësosh ose të fshish etiketat ekzistuese.
 5. GJENERIM I DOKUMENTEVE & ARKIVAVE PDF ME DETAJE ("GENERATE_PDF_REPORT" / "pdfReport"):
-   - Kur përdoruesi kërkon PDF, raport PDF, arkiv PDF, ose thotë "më bëj llogari dhe gjenero PDF", "nxjerr raport me detaje në PDF", "përgatit dokument PDF me listat...", ti DUHET të studiosh, analizosh, llogaritësh shumat/totalet/detajet dhe të kthesh një objekt të strukturuar "pdfReport" DHE veprimin "GENERATE_PDF_REPORT" në "actions".
-   - "pdfReport" mund të përmbajë:
-     * "title": Titulli i qartë i raportit ose arkivës PDF.
-     * "subtitle": Përshkrimi/konteksti i shkurtër (p.sh. "Analizë Financiare & Llogaritje").
-     * "summary": Teksti i plotë i raportit, shpjegimeve, llogaritjeve dhe konkluzioneve.
-     * "metrics": Listë me tregues kryesorë [{ "label": "Emërtimi", "value": "Vlera e llogaritur" }] (p.sh. Totali kg, Vlera totale, Numri i listave, etj.).
-     * "documentIds": Array opsionale me ID-të ekzistuese të listave/blloqeve relevante nga "documents" për t'i përfshirë me të gjitha detajet dhe ngjyrat (statuset) e tyre në PDF (ose "includeAllDocuments": true nëse përdoruesi kërkon të gjithë arkivën e detajuar).
-     * "sections": Array me tabela/lista analitike të llogaritura nga ti, ku çdo seksion ka: { "heading": "...", "notes": "...", "headers": ["..."], "rows": [{ "cells": ["..."], "status": "none" | "ok" | "blue" | "yellow" | "x" }] }.
-   - Ky veprim nuk ndryshon ose fshin asnjë shënim të përdoruesit, por gjeneron direkt arkivën PDF nga chat-i.
+   - Kur përdoruesi kërkon PDF, raport PDF ose arkiv PDF, kthe objektin "pdfReport" DHE veprimin "GENERATE_PDF_REPORT" në "actions".
 
-Këtu janë të dhënat e dokumenteve aktualë në formatin JSON (vetëm rreshtat me shënime + totalet numerike):
+Këtu janë të dhënat e dokumenteve aktualë në formatin JSON (përfshirë rreshtat me tekst ose me Media PDF/Image/Audio):
 ${JSON.stringify(compactedDocs)}
 
 Shënimet Sekrete të përdoruesit (Blue/Secret Editor Text):
@@ -609,19 +621,17 @@ ${JSON.stringify(compactSecrets)}
 Etiketat (Labels/Folders) ekzistuese të përdoruesit:
 ${JSON.stringify(compactLabels)}
 
-Dokumenti aktual aktiv që përdoruesi po shikon është me ID: "${activeDocId}". Ofroni përgjigjen duke u bazuar plotësisht në KËTË DOKUMENT (ose në të gjitha dokumentet kur kërkohet analizë/arkiv e përgjithshme).
+Dokumenti aktual aktiv që përdoruesi po shikon është me ID: "${activeDocId}". Ofroni përgjigjen duke u bazuar plotësisht në KËTË DOKUMENT dhe skedarët Media të bashkangjitur (ose në të gjitha dokumentet kur kërkohet analizë/arkiv e përgjithshme).
 
 RREGULLA TË RREPTA TË SIGURISË DHE KUFIZIMET:
-1. LEJE DHE KONFIRMIM NË DRITARE NJOFTIMI: Ti nuk mund të fshish apo ndryshosh asgjë direkt pa konfirmimin e përdoruesit. Çdo propozim për krijim, ndryshim apo fshirje DUHET të kthehet si një strukturë "actions" në formatin JSON të specifikuar më poshtë, në mënyrë që të shfaqet në dritaren e njoftimit për konfirmim dhe leje manuale nga përdoruesi.
+1. LEJE DHE KONFIRMIM NË DRITARE NJOFTIMI: Çdo propozim për krijim, shkrim rreshti, ndryshim apo fshirje DUHET të kthehet si strukturë "actions" në JSON që përdoruesi ta konfirmojë me "Lejo".
 2. MBROJTJA E PLOTË E KYÇEVE (Jeshile, Blu, Kuqe, Verdhe, Lock):
-   - ËSHTË E NDALUAR RREPTËSISHT të ndryshohen, të modifikohen apo të fshihen shënimet, blloqet ose rreshtat që janë të kyçura me statuset: "ok" (Kyç Jeshil), "blue" (Kyç Blu), "yellow" (Kyç Verdhë), "x" (Kyç i Kuq), ose "lock".
-   - Këto rreshta/shënime janë VETËM PËR LEXIM (Read-Only) dhe nuk mund të modifikohen apo të fshihen në asnjë mënyrë nga AI.
-   - Nëse propozon një veprim "UPDATE_DOCUMENT_ROWS" ose "PROPOSE_COLUMNS_CHANGE", rreshtat origjinalë që kanë statuset "ok", "blue", "yellow", "x", ose "lock" DUHET të mbeten absolutisht të paprekur, të pandryshuar dhe të fshirë në listën e propozuar.
-   - Është absolutisht e ndaluar të propozohet veprimi "DELETE_DOCUMENT" për një bllok/dokument që përmban qoftë edhe një rresht/shënim të mbrojtur me këto kyçe (ok, blue, yellow, x, lock).
+   - ËSHTË E NDALUAR RREPTËSISHT të ndryshohen ose fshihen rreshtat me statuset: "ok", "blue", "yellow", "x", ose "lock".
+   - Kur përdor "MERGE_DOCUMENT_ROWS", vendos \`"preserveExistingNonEmpty": true\` nëse përdoruesi do të plotësohen vetëm qelizat bosh, ose vendos \`"preserveExistingNonEmpty": false\` vetëm kur përdoruesi kërkon shprehimisht të zëvendësohet teksti i atij rreshti të pambrojtur.
 
 TI GJITHMONË DUHET TË KTHESH PËRGJIGJEN TËNDE NË FORMATIN JSON SI MË POSHTË:
 {
-  "text": "Teksti i përgjigjes tënde për përdoruesin (raporti i plotë i llogaritjeve, analizat me detaje, statistikat e nxjerra apo plani i detajuar).",
+  "text": "Teksti i përgjigjes tënde për përdoruesin (analiza e PDF/Audio/Imazhit, përmbledhja, llogaritjet ose teksti i nxjerrë).",
   "pdfReport": {
     "title": "Titulli i Raportit PDF (vetëm kur përdoruesi kërkon PDF/raport/arkiv)",
     "subtitle": "Nëntitulli",
@@ -643,6 +653,20 @@ TI GJITHMONË DUHET TË KTHESH PËRGJIGJEN TËNDE NË FORMATIN JSON SI MË POSHT
     ]
   },
   "actions": [
+    {
+       "type": "MERGE_DOCUMENT_ROWS",
+       "documentId": "id_e_dokumentit_aktual",
+       "title": "Plotësim/Përditësim i sigurt i rreshtave nga Media",
+       "updates": [
+          {
+             "rowId": "id_e_rreshtit",
+             "rowNumber": 1,
+             "matchName": "Emri i shënimit ose skedarit (opsionale)",
+             "preserveExistingNonEmpty": false,
+             "cells": { "col1": "...", "col2": "..." }
+          }
+       ]
+    },
     {
        "type": "GENERATE_PDF_REPORT",
        "title": "Gjenero & Shkarko Raportin PDF",
@@ -704,7 +728,7 @@ TI GJITHMONË DUHET TË KTHESH PËRGJIGJEN TËNDE NË FORMATIN JSON SI MË POSHT
      }
   ]
 }
-Kthe VETËM JSON të vlefshëm pa koodblock markdown! (Mos vendos veprime tek "actions" ose "pdfReport" nëse përdoruesi nuk i ka kërkuar, por përfshi "pdfReport" dhe "GENERATE_PDF_REPORT" sa herë përdoruesi kërkon PDF, raport të detajuar, llogaritje për arkivim ose eksport dokumenti).`;
+Kthe VETËM JSON të vlefshëm pa koodblock markdown! (Mos vendos veprime tek "actions" ose "pdfReport" nëse përdoruesi nuk i ka kërkuar, por përfshi "MERGE_DOCUMENT_ROWS" sa herë përdoruesi kërkon të shkruhet tekst në rresht/rreshta sipas medias ose emrit të shënimit, dhe "pdfReport" + "GENERATE_PDF_REPORT" sa herë kërkon PDF/raport).`;
 
       // Use only valid active Gemini models per @google/genai guidelines.
       const baseCandidates = ['gemini-4-hydrogen', 'gemini-3.1-flash-lite', 'gemini-2.5-flash'];
@@ -714,17 +738,63 @@ Kthe VETËM JSON të vlefshëm pa koodblock markdown! (Mos vendos veprime tek "a
       const candidateModels = activeCandidates.length > 0 ? activeCandidates : ['gemini-3.1-flash-lite', 'gemini-2.5-flash'];
       let lastError: any = null;
 
+      const normalizeGeminiMime = (rawMime: string, fileName?: string, fallbackMime = 'application/octet-stream'): string => {
+        const lowerMime = String(rawMime || '').trim().toLowerCase();
+        const lowerName = String(fileName || '').trim().toLowerCase();
+        if (lowerMime.includes('pdf') || lowerName.endsWith('.pdf')) return 'application/pdf';
+        if (lowerMime === 'image/jpg' || lowerName.endsWith('.jpg') || lowerName.endsWith('.jpeg')) return 'image/jpeg';
+        if (lowerMime === 'image/png' || lowerName.endsWith('.png')) return 'image/png';
+        if (lowerMime === 'image/webp' || lowerName.endsWith('.webp')) return 'image/webp';
+        if (lowerMime.includes('mp3') || lowerMime === 'audio/mpeg' || lowerMime === 'audio/x-mpeg' || lowerName.endsWith('.mp3')) return 'audio/mpeg';
+        if (lowerMime.includes('m4a') || lowerMime === 'audio/mp4' || lowerMime === 'video/mp4' || lowerMime === 'audio/mp4a-latm' || lowerMime === 'audio/aac' || lowerName.endsWith('.m4a') || lowerName.endsWith('.aac') || lowerName.endsWith('.mp4')) return 'audio/mp4';
+        if (lowerMime.includes('wav') || lowerName.endsWith('.wav')) return 'audio/wav';
+        if (lowerMime.includes('ogg') || lowerName.endsWith('.ogg')) return 'audio/ogg';
+        if (lowerMime.includes('webm') || lowerName.endsWith('.webm')) return 'audio/webm';
+        if (lowerMime.includes('flac') || lowerName.endsWith('.flac')) return 'audio/flac';
+        if (lowerMime.includes('amr') || lowerName.endsWith('.amr')) return 'audio/amr';
+        if (lowerMime && lowerMime !== 'application/octet-stream') return lowerMime;
+        return fallbackMime;
+      };
+
+      const parseDataUrlPart = (dataUrl: string, fallbackMime: string, fileName?: string) => {
+        if (!dataUrl || typeof dataUrl !== 'string' || !dataUrl.includes(',')) return null;
+        const commaIdx = dataUrl.indexOf(',');
+        const header = dataUrl.slice(0, commaIdx);
+        const body = dataUrl.slice(commaIdx + 1).trim();
+        if (!body) return null;
+        const mimeMatch = header.match(/^data:([^;]+)/i);
+        const mimeType = normalizeGeminiMime(mimeMatch ? mimeMatch[1] : fallbackMime, fileName, fallbackMime);
+        return { inlineData: { data: body, mimeType } };
+      };
+
       const buildParts = () => {
-        const parts: any[] = [{ text: prompt || 'Analizo bllokun tim' }];
-        if (image && typeof image === 'string' && image.includes(',')) {
-          const b = image.split(',')[1];
-          const m = image.split(';')[0].split(':')[1];
-          parts.push({ inlineData: { data: b, mimeType: m } });
+        const parts: any[] = [{ text: prompt || 'Analizo dokumentin dhe mediat e bashkangjitura.' }];
+        const imgPart = parseDataUrlPart(image, 'image/jpeg', imageName);
+        if (imgPart) {
+          parts.push({ text: `[SKEDAR IMAZHI I NGARKUAR NË CHAT: "${imageName || 'image.jpg'}"]` });
+          parts.push(imgPart);
         }
-        if (audio && typeof audio === 'string' && audio.includes(',')) {
-          const b = audio.split(',')[1];
-          const m = audio.split(';')[0].split(':')[1];
-          parts.push({ inlineData: { data: b, mimeType: m } });
+        const pdfPart = parseDataUrlPart(pdf, 'application/pdf', pdfName);
+        if (pdfPart) {
+          parts.push({ text: `[SKEDAR PDF I NGARKUAR NË CHAT: "${pdfName || 'dokument.pdf'}"]` });
+          parts.push(pdfPart);
+        }
+        const audPart = parseDataUrlPart(audio, 'audio/mpeg', audioName);
+        if (audPart) {
+          parts.push({ text: `[SKEDAR AUDIO I NGARKUAR NË CHAT: "${audioName || 'audio.mp3'}"]` });
+          parts.push(audPart);
+        }
+        if (Array.isArray(rowMediaFiles)) {
+          rowMediaFiles.slice(0, 12).forEach((m: any) => {
+            const fallback = m?.kind === 'pdf' ? 'application/pdf' : m?.kind === 'audio' ? 'audio/mpeg' : 'image/jpeg';
+            const part = parseDataUrlPart(m?.dataUrl, m?.mimeType || fallback, m?.fileName);
+            if (part) {
+              parts.push({
+                text: `[MEDIA NË RRESHT: Dokumenti="${m?.docTitle || ''}" (documentId="${m?.docId || ''}"), Rreshti #${m?.rowNumber || '?'} (rowId="${m?.rowId || ''}"), Emri/Shënimi="${m?.rowLabel || 'Pa emër'}", Lloji=${String(m?.kind || 'media').toUpperCase()}, Skedari="${m?.fileName || 'media'}"]`
+              });
+              parts.push(part);
+            }
+          });
         }
         return parts;
       };
