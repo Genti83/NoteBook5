@@ -22,7 +22,7 @@ on:
         default: true
         type: boolean
       version_name:
-        description: 'Version Name opsional (psh 1.6.4)'
+        description: 'Version Name opsional (psh 1.6.5)'
         required: false
         type: string
       gemini_api_key:
@@ -349,7 +349,7 @@ jobs:
           fi
           echo "=== PËRMBAJTJA E DIREKTORISË ARTIFACTS ==="
           ls -lh artifacts/ || echo "Direktoria artifacts është bosh!"
-          echo "## NoteBook3 v1.6.4 Android Build Artifacts" >> "$GITHUB_STEP_SUMMARY"
+          echo "## NoteBook3 v1.6.5 Android Build Artifacts" >> "$GITHUB_STEP_SUMMARY"
           echo "" >> "$GITHUB_STEP_SUMMARY"
           echo "- **Direct Update APK Signing SHA-1:** \`${APK_DIRECT_SHA1:-N/A}\` (Keep using \`NoteBook3-release-installable.apk\` for in-place updates without uninstalling)." >> "$GITHUB_STEP_SUMMARY"
           echo "" >> "$GITHUB_STEP_SUMMARY"
@@ -393,8 +393,8 @@ jobs:
 
           if [ -n "$FILES_TO_UPLOAD" ]; then
             gh release create latest-apk \
-              --title "NoteBook3 v1.6.4 - Signed Play Store AAB & Direct-Update APK" \
-              --notes "Versioni i ri v1.6.4 i NoteBook3 (com.notebook3.app): AI Assistant tani skanon dhe analizon Media PDF, JPG/JPEG/PNG dhe Audio MP3/M4A direkt në rreshtat e bllokut (p.sh. 90 rreshta) dhe nga chat-i duke shkruar tekst në rresht sipas Medias/emrit pa prishur shënimet ekzistuese; hapje e arkivit PDF Preview direkt brenda NoteBook 3 në Android & Web me pdf.js; update direkt mbi versionin ekzistues (NoteBook3-release-installable.apk) pa çinstaluar aplikacionin dhe AAB i nënshkruar për Play Store (SHA-1: ${APK_DIRECT_SHA1:-N/A})." \
+              --title "NoteBook3 v1.6.5 - Signed Play Store AAB & Direct-Update APK" \
+              --notes "Versioni i ri v1.6.5 i NoteBook3 (com.notebook3.app): Buton i ri i dukshëm 'Update app' në krye të Main (me pulsim automatik kur ka version të ri); AI Assistant skanon dhe analizon Media PDF, JPG/JPEG/PNG dhe Audio MP3/M4A direkt në rreshta dhe nga chat-i duke shkruar tekst në rresht sipas emrit/Medias pa prishur shënimet ekzistuese; PDF Preview brenda NoteBook 3 në Android & Web me pdf.js; update direkt mbi versionin ekzistues (NoteBook3-release-installable.apk) pa çinstaluar dhe pa humbur dokumentet + AAB i nënshkruar për Play Store (SHA-1: ${APK_DIRECT_SHA1:-N/A})." \
               --prerelease \
               $FILES_TO_UPLOAD || echo "Gabim gjatë krijimit të release, po vazhdojmë..."
           else

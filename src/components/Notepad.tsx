@@ -1028,7 +1028,7 @@ const verifyPermission = async (fileHandle: any, readWrite: boolean) => {
   }
   return false;
 };
-const APP_VERSION = '1.6.4';
+const APP_VERSION = '1.6.5';
 
 const compareSemver = (remoteRaw: string, currentRaw: string): number => {
   const parse = (v: string) =>

@@ -1137,7 +1137,7 @@ Kthe VETËM JSON të vlefshëm pa koodblock markdown! (Mos vendos veprime tek "a
       res.setHeader('Cache-Control', 'no-store');
       return res.sendFile(target);
     }
-    return res.json({ version: '1.6.3', packageId: 'com.notebook3.app' });
+    return res.json({ version: '1.6.5', packageId: 'com.notebook3.app' });
   });
 
   // Vite middleware for development (initialize asynchronously so port 3000 binds immediately)
