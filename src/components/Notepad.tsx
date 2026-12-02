@@ -2219,7 +2219,14 @@ export function Notepad() {
         checkForAppUpdates(true).catch(() => {});
       }
     }, 2800);
-    return () => clearTimeout(timer);
+    const onOnlineCheckUpdate = () => {
+      checkForAppUpdates(true).catch(() => {});
+    };
+    window.addEventListener('online', onOnlineCheckUpdate);
+    return () => {
+      clearTimeout(timer);
+      window.removeEventListener('online', onOnlineCheckUpdate);
+    };
   }, []);
 
   React.useEffect(() => {
@@ -22491,44 +22498,61 @@ const exportChatResponseToPdf = async () => {
       <div 
         className={`w-full max-w-4xl mx-auto flex flex-col sm:border sm:rounded-2xl shadow-2xl relative overflow-hidden h-[100dvh] sm:min-h-[600px] sm:h-[90vh] ${baseBg} ${borderColor}`}
       >
-         <div className={`flex border-b p-2.5 items-center justify-between shadow-sm sticky top-0 ${toolbarBg} ${borderColor} sm:rounded-t-2xl z-10`}>
-            <div className="flex items-center gap-2 min-w-0">
-               <img src="/pwa-192x192.png" alt="NoteBook3" className="w-7 h-7 rounded-lg shadow-sm border border-blue-500/30 shrink-0 object-cover" />
-               <h1 className={`text-[15px] sm:text-base font-black tracking-tight uppercase leading-none whitespace-nowrap ${textColor}`}>NoteBook 3</h1>
-               {updateCheckState.hasUpdate && (
-                 <button
-                   type="button"
-                   onClick={() => {
-                     setDownloadActiveTab('apk');
-                     setShowDownloadAppModal(true);
-                   }}
-                   className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-500 hover:bg-amber-400 text-black text-[10px] font-extrabold shadow-sm shrink-0 transition-transform active:scale-95"
-                   title={t('Ka version të ri të aplikacionit!', 'New app update available!')}
-                 >
-                   <Download className="w-3 h-3 shrink-0" />
-                   <span>v{updateCheckState.latestVersion}</span>
-                 </button>
-               )}
+         <div className={`flex border-b p-2.5 items-center justify-between gap-2 shadow-sm sticky top-0 ${toolbarBg} ${borderColor} sm:rounded-t-2xl z-10`}>
+            <div className="flex items-center gap-1.5 sm:gap-2 min-w-0">
+               <img src="/pwa-192x192.png" alt="NoteBook3" className="w-6 h-6 sm:w-7 sm:h-7 rounded-lg shadow-sm border border-blue-500/30 shrink-0 object-cover" />
+               <h1 className={`text-[13px] sm:text-base font-black tracking-tight uppercase leading-none whitespace-nowrap ${textColor}`}>NoteBook 3</h1>
                {user && (
-                 <span className="hidden sm:inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-green-500/10 text-green-500 text-xs font-bold ring-1 ring-green-500/20">
+                 <span className="hidden md:inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-green-500/10 text-green-500 text-xs font-bold ring-1 ring-green-500/20">
                     <Cloud className="w-3 h-3" /> {user.email ? user.email.split('@')[0] : 'Online'}
                  </span>
                )}
             </div>
-            <div className="flex items-center gap-1.5 sm:gap-2.5 shrink-0">
-               {!user ? (
-                   <button onClick={() => setAuthModal(true)} className={`flex items-center justify-center gap-1.5 h-9 px-3 text-xs sm:text-sm font-bold rounded-xl transition-all active:scale-95 bg-accent-600 hover:bg-accent-500 text-white shadow-md shadow-accent-600/20`}>
-                      <LogIn className="w-4 h-4 shrink-0" /> <span className="hidden sm:inline">{t('Hyrje', 'Login')}</span>
-                   </button>
-               ) : (
-                   <button onClick={() => {
-                      handleSecureLogoutRequest('cloud', async () => {
-                         await hookLogout();
-                      });
-                   }} className={`flex items-center justify-center gap-1.5 h-9 px-3 text-xs sm:text-sm font-semibold rounded-xl transition-all active:scale-95 border ${isDark ? "bg-zinc-800 border-zinc-700 hover:bg-zinc-700 text-zinc-200" : "bg-white border-zinc-300 hover:bg-zinc-100 text-zinc-700"}`}>
-                      <LogOut className="w-4 h-4 shrink-0" /> <span className="hidden sm:inline">{t('Dil', 'Logout')}</span>
-                   </button>
-               )}
+            <div className="flex items-center gap-1 sm:gap-2.5 shrink-0">
+               <button
+                 type="button"
+                 onClick={() => {
+                   setDownloadActiveTab('apk');
+                   setShowDownloadAppModal(true);
+                   if (navigator.onLine) {
+                     checkForAppUpdates(true).catch(() => {});
+                   }
+                 }}
+                 title={
+                   updateCheckState.hasUpdate
+                     ? t(`Ka update të ri: v${updateCheckState.latestVersion}`, `New update available: v${updateCheckState.latestVersion}`)
+                     : t(`Update app (v${APP_VERSION})`, `Update app (v${APP_VERSION})`)
+                 }
+                 className={`relative flex items-center justify-center gap-1 sm:gap-1.5 h-9 px-2 sm:px-3 text-[11px] sm:text-xs font-extrabold rounded-xl transition-all active:scale-95 border whitespace-nowrap ${
+                   updateCheckState.hasUpdate
+                     ? "bg-amber-500 hover:bg-amber-400 text-black border-amber-300 shadow-lg shadow-amber-500/35 animate-pulse"
+                     : (isDark
+                         ? "bg-zinc-800 border-zinc-700 hover:bg-zinc-700 text-zinc-200"
+                         : "bg-white border-zinc-300 hover:bg-zinc-100 text-zinc-700")
+                 }`}
+               >
+                 {updateCheckState.checking ? (
+                   <RefreshCw className="w-3.5 h-3.5 animate-spin shrink-0" />
+                 ) : (
+                   <Download className={`w-3.5 h-3.5 shrink-0 ${updateCheckState.hasUpdate ? "text-black" : "text-accent-500"}`} />
+                 )}
+                 <span>
+                   {updateCheckState.hasUpdate ? (
+                     <>
+                       <span className="sm:hidden">{t('Update app', 'Update app')}</span>
+                       <span className="hidden sm:inline">{t('Update app', 'Update app')} v{updateCheckState.latestVersion}</span>
+                     </>
+                   ) : (
+                     t('Update app', 'Update app')
+                   )}
+                 </span>
+                 {updateCheckState.hasUpdate && (
+                   <span className="absolute -top-1 -right-1 flex h-2.5 w-2.5">
+                     <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-red-500 opacity-85" />
+                     <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-red-600 ring-1 ring-white" />
+                   </span>
+                 )}
+               </button>
                <div className="relative">
                  <button 
                    onClick={() => setShowThemeMenu(!showThemeMenu)}
