@@ -16,9 +16,9 @@ const versionCode = explicitVersionCode && explicitVersionCode > 0 ? explicitVer
 const pkgVersion = (() => {
   try {
     const pkg = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'));
-    return pkg.version || '1.6.5';
+    return pkg.version || '1.6.6';
   } catch {
-    return '1.6.5';
+    return '1.6.6';
   }
 })();
 const versionName = (process.env.ANDROID_VERSION_NAME || '').trim() || `${pkgVersion}.${runNumber}`;
