@@ -1028,7 +1028,7 @@ const verifyPermission = async (fileHandle: any, readWrite: boolean) => {
   }
   return false;
 };
-const APP_VERSION = '1.6.6';
+const APP_VERSION = '1.6.8';
 
 const compareSemver = (remoteRaw: string, currentRaw: string): number => {
   const parse = (v: string) =>
@@ -1055,7 +1055,9 @@ export function Notepad() {
     loginWithEmail: hookEmailLogin, 
     registerWithEmail: hookEmailRegister, 
     loginAnonymously: hookAnonymousLogin, 
-    logout: hookLogout
+    logout: hookLogout,
+    resetPassword: hookResetPassword,
+    changePassword: hookChangePassword
   } = useFirebase();
   // Additional missing online, cloud, and UI states
   const [selectedOnlineDoc, setSelectedOnlineDoc] = React.useState<GridDocument | null>(null);
@@ -3201,6 +3203,33 @@ export function Notepad() {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [logoutInfoModal, setLogoutInfoModal] = useState<{ isOpen: boolean; title: string; message: string } | null>(null);
+  const [fbPwdModal, setFbPwdModal] = useState<{
+    isOpen: boolean;
+    mode: 'change' | 'reset';
+    currentPwd: string;
+    newPwd: string;
+    confirmPwd: string;
+    resetEmail: string;
+    showCurrent: boolean;
+    showNew: boolean;
+    showConfirm: boolean;
+    loading: boolean;
+    error: string;
+    success: string;
+  }>({
+    isOpen: false,
+    mode: 'change',
+    currentPwd: '',
+    newPwd: '',
+    confirmPwd: '',
+    resetEmail: '',
+    showCurrent: false,
+    showNew: false,
+    showConfirm: false,
+    loading: false,
+    error: '',
+    success: ''
+  });
   // Calculator states
   const [showCalculator, setShowCalculator] = useState<boolean>(false);
   const [calcDisplay, setCalcDisplay] = useState<string>('0');
@@ -8136,6 +8165,218 @@ const exportChatResponseToPdf = async () => {
           showToast(msg);
       } finally {
           setIsAuthSubmitting(false);
+      }
+  };
+  const getFirebasePwdErrorMessage = (err: any): string => {
+      const code = err?.code || '';
+      if (code === 'auth/wrong-password' || code === 'auth/invalid-credential') {
+          return t(
+            'Fjalëkalimi aktual është i pasaktë! Kontrollojeni ose përdorni "Rivendos me Email".',
+            'Current password is incorrect! Check it or use "Reset via Email".',
+            'Ο τρέχων κωδικός είναι λανθασμένος! Ελέγξτε τον ή χρησιμοποιήστε "Επαναφορά μέσω Email".'
+          );
+      }
+      if (code === 'auth/weak-password') {
+          return t(
+            'Fjalëkalimi i ri duhet të ketë të paktën 6 karaktere.',
+            'New password must be at least 6 characters.',
+            'Ο νέος κωδικός πρέπει να έχει τουλάχιστον 6 χαρακτήρες.'
+          );
+      }
+      if (code === 'auth/requires-recent-login') {
+          return t(
+            'Për siguri, çkyçuni dhe kyçuni përsëri me Firebase para se të ndryshoni fjalëkalimin.',
+            'For security, please sign out and sign back in to Firebase before changing your password.',
+            'Για ασφάλεια, αποσυνδεθείτε και συνδεθείτε ξανά στο Firebase πριν αλλάξετε τον κωδικό.'
+          );
+      }
+      if (code === 'auth/too-many-requests') {
+          return t(
+            'Keni provuar shumë herë. Prisni pak minuta ose përdorni "Rivendos me Email".',
+            'Too many attempts. Wait a few minutes or use "Reset via Email".',
+            'Πάρα πολλές προσπάθειες. Περιμένετε λίγα λεπτά ή χρησιμοποιήστε "Επαναφορά μέσω Email".'
+          );
+      }
+      if (code === 'auth/network-request-failed') {
+          return t(
+            'Nuk ka lidhje interneti! Kontrolloni rrjetin dhe provoni përsëri.',
+            'No internet connection! Check your network and try again.',
+            'Δεν υπάρχει σύνδεση στο διαδίκτυο! Ελέγξτε το δίκτυο και δοκιμάστε ξανά.'
+          );
+      }
+      if (code === 'auth/invalid-email') {
+          return t(
+            'Adresa Email nuk është e vlefshme.',
+            'Invalid email address.',
+            'Μη έγκυρη διεύθυνση Email.'
+          );
+      }
+      if (code === 'auth/user-not-found') {
+          return t(
+            'Nuk u gjet asnjë llogari Firebase me këtë Email.',
+            'No Firebase account found with this email.',
+            'Δεν βρέθηκε λογαριασμός Firebase με αυτό το Email.'
+          );
+      }
+      if (code === 'auth/operation-not-allowed') {
+          return t(
+            'Hyrja me Email/Password duhet të jetë e aktivizuar në Firebase Console.',
+            'Email/Password sign-in must be enabled in Firebase Console.',
+            'Η σύνδεση με Email/Password πρέπει να είναι ενεργοποιημένη στο Firebase Console.'
+          );
+      }
+      if (code === 'auth/guest-account') {
+          return t(
+            'Llogaritë anonime/vizitor nuk përdorin fjalëkalim Email. Kyçuni me një llogari Email/Password.',
+            'Anonymous/guest accounts do not have an email password. Sign in with an Email/Password account.',
+            'Οι ανώνυμοι λογαριασμοί δεν χρησιμοποιούν κωδικό Email. Συνδεθείτε με λογαριασμό Email/Password.'
+          );
+      }
+      if (code === 'auth/no-password-provider') {
+          return t(
+            'Kjo llogari është e lidhur me Google Sign-In. Përdorni tab-in "Rivendos me Email" për të vendosur një fjalëkalim.',
+            'This account uses Google Sign-In. Use the "Reset via Email" tab to set a password.',
+            'Αυτός ο λογαριασμός χρησιμοποιεί Google Sign-In. Χρησιμοποιήστε "Επαναφορά μέσω Email" για να ορίσετε κωδικό.'
+          );
+      }
+      return t('Gabim: ', 'Error: ', 'Σφάλμα: ') + (err?.message || code || 'Unknown');
+  };
+  const closeFirebasePasswordModal = () => {
+      setFbPwdModal({
+          isOpen: false,
+          mode: 'change',
+          currentPwd: '',
+          newPwd: '',
+          confirmPwd: '',
+          resetEmail: '',
+          showCurrent: false,
+          showNew: false,
+          showConfirm: false,
+          loading: false,
+          error: '',
+          success: ''
+      });
+  };
+  const openFirebasePasswordModal = (mode?: 'change' | 'reset', emailHint?: string) => {
+      const savedEmail = localStorage.getItem('grid_notepad_saved_email') || '';
+      const activeEmail = user?.email || '';
+      const isGuestAccount = Boolean(user?.isAnonymous || activeEmail.endsWith('@quicklogin.local'));
+      const hasPasswordProvider = Boolean(user?.providerData?.some((p) => p?.providerId === 'password'));
+      const defaultMode: 'change' | 'reset' = mode
+        ? mode
+        : (user && !isGuestAccount && hasPasswordProvider ? 'change' : 'reset');
+      const resolvedEmail = (emailHint || (!isGuestAccount ? activeEmail : '') || email || (!savedEmail.endsWith('@quicklogin.local') ? savedEmail : '')).trim();
+      setFbPwdModal({
+          isOpen: true,
+          mode: defaultMode,
+          currentPwd: '',
+          newPwd: '',
+          confirmPwd: '',
+          resetEmail: resolvedEmail,
+          showCurrent: false,
+          showNew: false,
+          showConfirm: false,
+          loading: false,
+          error: '',
+          success: ''
+      });
+  };
+  const handleFirebaseChangePasswordSubmit = async (e?: React.FormEvent) => {
+      if (e && typeof e.preventDefault === 'function') e.preventDefault();
+      if (fbPwdModal.loading) return;
+      if (!fbPwdModal.currentPwd) {
+          setFbPwdModal(prev => ({
+              ...prev,
+              error: t('Shkruani fjalëkalimin aktual të Firebase.', 'Enter your current Firebase password.', 'Εισάγετε τον τρέχοντα κωδικό Firebase.'),
+              success: ''
+          }));
+          return;
+      }
+      if (!fbPwdModal.newPwd || fbPwdModal.newPwd.length < 6) {
+          setFbPwdModal(prev => ({
+              ...prev,
+              error: t('Fjalëkalimi i ri duhet të ketë të paktën 6 karaktere.', 'New password must be at least 6 characters.', 'Ο νέος κωδικός πρέπει να έχει τουλάχιστον 6 χαρακτήρες.'),
+              success: ''
+          }));
+          return;
+      }
+      if (fbPwdModal.newPwd !== fbPwdModal.confirmPwd) {
+          setFbPwdModal(prev => ({
+              ...prev,
+              error: t('Fjalëkalimi i ri dhe konfirmimi nuk përputhen!', 'New password and confirmation do not match!', 'Ο νέος κωδικός και η επιβεβαίωση δεν ταιριάζουν!'),
+              success: ''
+          }));
+          return;
+      }
+      if (fbPwdModal.newPwd === fbPwdModal.currentPwd) {
+          setFbPwdModal(prev => ({
+              ...prev,
+              error: t('Fjalëkalimi i ri duhet të jetë i ndryshëm nga ai aktual.', 'New password must differ from your current password.', 'Ο νέος κωδικός πρέπει να διαφέρει από τον τρέχοντα.'),
+              success: ''
+          }));
+          return;
+      }
+      setFbPwdModal(prev => ({ ...prev, loading: true, error: '', success: '' }));
+      try {
+          await hookChangePassword(fbPwdModal.currentPwd, fbPwdModal.newPwd);
+          const okMsg = t(
+            '✓ Fjalëkalimi i Firebase Cloud u ndryshua me sukses!',
+            '✓ Firebase Cloud password changed successfully!',
+            '✓ Ο κωδικός Firebase Cloud άλλαξε με επιτυχία!'
+          );
+          setFbPwdModal(prev => ({
+              ...prev,
+              loading: false,
+              currentPwd: '',
+              newPwd: '',
+              confirmPwd: '',
+              error: '',
+              success: okMsg
+          }));
+          showToast(okMsg);
+      } catch (err: any) {
+          setFbPwdModal(prev => ({
+              ...prev,
+              loading: false,
+              error: getFirebasePwdErrorMessage(err),
+              success: ''
+          }));
+      }
+  };
+  const handleFirebaseResetPasswordSubmit = async (e?: React.FormEvent) => {
+      if (e && typeof e.preventDefault === 'function') e.preventDefault();
+      if (fbPwdModal.loading) return;
+      const targetEmail = fbPwdModal.resetEmail.trim();
+      if (!targetEmail || !targetEmail.includes('@')) {
+          setFbPwdModal(prev => ({
+              ...prev,
+              error: t('Shkruani një adresë Email të vlefshme.', 'Enter a valid email address.', 'Εισάγετε μια έγκυρη διεύθυνση Email.'),
+              success: ''
+          }));
+          return;
+      }
+      setFbPwdModal(prev => ({ ...prev, loading: true, error: '', success: '' }));
+      try {
+          await hookResetPassword(targetEmail);
+          const okMsg = t(
+            `✓ Linku për ndryshimin/rivendosjen e fjalëkalimit u dërgua te ${targetEmail}! Kontrolloni Inbox dhe Spam.`,
+            `✓ Password reset link sent to ${targetEmail}! Check your Inbox and Spam folder.`,
+            `✓ Ο σύνδεσμος επαναφοράς κωδικού στάλθηκε στο ${targetEmail}! Ελέγξτε Inbox και Spam.`
+          );
+          setFbPwdModal(prev => ({
+              ...prev,
+              loading: false,
+              error: '',
+              success: okMsg
+          }));
+          showToast(t('✓ Email-i i rivendosjes u dërgua me sukses!', '✓ Password reset email sent!', '✓ Το email επαναφοράς στάλθηκε!'));
+      } catch (err: any) {
+          setFbPwdModal(prev => ({
+              ...prev,
+              loading: false,
+              error: getFirebasePwdErrorMessage(err),
+              success: ''
+          }));
       }
   };
   const connectAndVerifyGithubToken = async (rawToken: string, options?: { skipConsentCheck?: boolean }): Promise<boolean> => {
@@ -19408,7 +19649,7 @@ const exportChatResponseToPdf = async () => {
                    <h3 className={`text-xl font-bold flex items-center gap-2 ${textColor}`}>
                       <Database className="w-6 h-6 text-accent-500" /> {t('Sistemi i Sigurisë (Backup)', 'Security System (Backup)')}
                    </h3>
-                   <button onClick={() => setBackupModal(false)} className="p-1.5 rounded-lg bg-red-500/15 text-red-500 hover:text-white hover:bg-red-600 transition-colors">
+                   <button onClick={() => { closeFirebasePasswordModal(); setBackupModal(false); }} className="p-1.5 rounded-lg bg-red-500/15 text-red-500 hover:text-white hover:bg-red-600 transition-colors">
                       <X className="w-5 h-5"/>
                    </button>
                 </div>
@@ -19478,33 +19719,199 @@ const exportChatResponseToPdf = async () => {
                       </p>
                       {user ? (
                          <div className="space-y-4">
-                            <div className="p-3 rounded-xl border bg-emerald-500/10 border-emerald-500/20 text-xs text-emerald-500 font-semibold flex items-center justify-between">
-                               <span>{t('Llogaria:', 'Account:')} <span className="font-bold">{user.email}</span></span>
+                            <div className="p-3 rounded-xl border bg-emerald-500/10 border-emerald-500/20 text-xs text-emerald-500 font-semibold flex items-center justify-between gap-2">
+                               <span className="truncate min-w-0">{t('Llogaria:', 'Account:')} <span className="font-bold">{user.email}</span></span>
                                <button 
                                  onClick={() => {
                                     handleSecureLogoutRequest('cloud', async () => {
+                                       closeFirebasePasswordModal();
                                        await hookLogout();
                                     });
                                  }}
-                                 className="px-2 py-1 bg-red-500/10 hover:bg-red-500/20 text-red-500 rounded font-bold uppercase text-[10px] transition-all"
+                                 className="px-2 py-1 bg-red-500/10 hover:bg-red-500/20 text-red-500 rounded font-bold uppercase text-[10px] transition-all shrink-0"
                                >
                                  {t('Çkyçu', 'Logout')}
                                </button>
                             </div>
                             <div className="flex flex-col sm:flex-row flex-wrap gap-2.5">
-                               <button onClick={async () => { await forceCloudBackup(false); setBackupModal(false); }} className={`flex-1 flex justify-center items-center gap-2 px-4 py-2 font-medium rounded-lg transition-colors bg-accent-600 hover:bg-accent-500 text-white shadow-lg shadow-accent-600/20`}>
+                               <button onClick={async () => { await forceCloudBackup(false); closeFirebasePasswordModal(); setBackupModal(false); }} className={`flex-1 flex justify-center items-center gap-2 px-4 py-2 font-medium rounded-lg transition-colors bg-accent-600 hover:bg-accent-500 text-white shadow-lg shadow-accent-600/20`}>
                                   <Cloud className="w-4 h-4" /> {t('Shto në Cloud', 'Push to Cloud')}
                                </button>
                                <button onClick={handleFullCloudRestore} className={`flex-1 flex justify-center items-center gap-2 px-4 py-2 font-medium rounded-lg transition-colors border ${isDark ? "bg-orange-600 hover:bg-orange-500 text-white shadow-md border-transparent" : "bg-orange-500 hover:bg-orange-600 text-white shadow-md font-bold border-transparent"}`}>
                                   <Download className="w-4 h-4" /> {t('Rikthe Ngarko', 'Restore All')}
                                </button>
-                               <button onClick={() => {setBackupModal(false); openCloudModal('lists');}} className={`flex-1 flex justify-center items-center gap-2 px-4 py-2 font-medium rounded-lg transition-colors border ${isDark ? "bg-green-600 hover:bg-green-500 text-white shadow-md border-transparent" : "bg-green-500 hover:bg-green-600 text-white shadow-md font-bold border-transparent"}`}>
+                               <button onClick={() => { closeFirebasePasswordModal(); setBackupModal(false); openCloudModal('lists'); }} className={`flex-1 flex justify-center items-center gap-2 px-4 py-2 font-medium rounded-lg transition-colors border ${isDark ? "bg-green-600 hover:bg-green-500 text-white shadow-md border-transparent" : "bg-green-500 hover:bg-green-600 text-white shadow-md font-bold border-transparent"}`}>
                                   <FolderOpen className="w-4 h-4" /> {t('Listo Online', 'List Online')}
                                </button>
-                               <button onClick={() => {setBackupModal(false); openCloudModal('trash');}} className="flex-1 flex justify-center items-center gap-2 px-4 py-2 font-bold rounded-lg transition-colors bg-red-600 hover:bg-red-500 text-white shadow-md shadow-red-600/20">
+                               <button onClick={() => { closeFirebasePasswordModal(); setBackupModal(false); openCloudModal('trash'); }} className="flex-1 flex justify-center items-center gap-2 px-4 py-2 font-bold rounded-lg transition-colors bg-red-600 hover:bg-red-500 text-white shadow-md shadow-red-600/20">
                                   <Trash2 className="w-4 h-4" /> {t('Listat në Kosh', 'Trash Lists')} ({trashItems.length})
                                </button>
                             </div>
+                            {/* INLINE FIREBASE PASSWORD STRUCTURE (STRICTLY IN SETTINGS / BACKUP / FIREBASE) */}
+                            {(() => {
+                               const activeEmail = user?.email || '';
+                               const isGuestAccount = Boolean(user?.isAnonymous || activeEmail.endsWith('@quicklogin.local'));
+                               const hasPasswordProvider = Boolean(user?.providerData?.some((p) => p?.providerId === 'password'));
+                               const isGoogleOnly = Boolean(!isGuestAccount && !hasPasswordProvider);
+                               return (
+                                  <div className={`rounded-xl border overflow-hidden ${isDark ? "bg-zinc-950/60 border-zinc-800" : "bg-white border-zinc-200"}`}>
+                                     <button
+                                        type="button"
+                                        onClick={() => fbPwdModal.isOpen ? closeFirebasePasswordModal() : openFirebasePasswordModal(hasPasswordProvider && !isGuestAccount ? 'change' : 'reset', activeEmail)}
+                                        className={`w-full px-3.5 py-2.5 flex items-center justify-between gap-2 text-left transition-colors ${isDark ? "hover:bg-zinc-900" : "hover:bg-zinc-50"}`}
+                                     >
+                                        <span className="flex items-center gap-2 text-xs font-bold text-emerald-500 min-w-0">
+                                           <Key className="w-4 h-4 shrink-0" />
+                                           <span className="truncate">{t('Password Firebase (Krijo / Ndrysho / Rivendos)', 'Firebase Password (Create / Change / Reset)')}</span>
+                                        </span>
+                                        <ChevronRight className={`w-4 h-4 shrink-0 text-zinc-400 transition-transform ${fbPwdModal.isOpen ? "rotate-90" : ""}`} />
+                                     </button>
+                                     {fbPwdModal.isOpen && (
+                                        <div className={`p-3.5 border-t space-y-3 ${isDark ? "border-zinc-800" : "border-zinc-200"}`}>
+                                           <div className="grid grid-cols-2 gap-1.5">
+                                              <button
+                                                 type="button"
+                                                 onClick={() => setFbPwdModal(prev => ({ ...prev, mode: 'change', error: '', success: '' }))}
+                                                 className={`py-1.5 px-2 rounded-lg text-[11px] font-bold border transition-all flex items-center justify-center gap-1 ${
+                                                    fbPwdModal.mode === 'change'
+                                                       ? "bg-emerald-600 border-emerald-500 text-white"
+                                                       : (isDark ? "bg-zinc-900 border-zinc-700 text-zinc-300" : "bg-zinc-100 border-zinc-200 text-zinc-700")
+                                                 }`}
+                                              >
+                                                 <Lock className="w-3 h-3 shrink-0" />
+                                                 {t('Ndrysho Password', 'Change Password')}
+                                              </button>
+                                              <button
+                                                 type="button"
+                                                 onClick={() => setFbPwdModal(prev => ({ ...prev, mode: 'reset', resetEmail: prev.resetEmail || activeEmail, error: '', success: '' }))}
+                                                 className={`py-1.5 px-2 rounded-lg text-[11px] font-bold border transition-all flex items-center justify-center gap-1 ${
+                                                    fbPwdModal.mode === 'reset'
+                                                       ? "bg-blue-600 border-blue-500 text-white"
+                                                       : (isDark ? "bg-zinc-900 border-zinc-700 text-zinc-300" : "bg-zinc-100 border-zinc-200 text-zinc-700")
+                                                 }`}
+                                              >
+                                                 <RefreshCw className="w-3 h-3 shrink-0" />
+                                                 {t('Krijo / Rivendos me Email', 'Create / Reset Email')}
+                                              </button>
+                                           </div>
+                                           {fbPwdModal.error && (
+                                              <div className="p-2.5 rounded-lg border border-red-500/30 bg-red-500/10 text-red-400 text-[11px] font-semibold flex items-start gap-2">
+                                                 <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-0.5 text-red-500" />
+                                                 <span className="break-words">{fbPwdModal.error}</span>
+                                              </div>
+                                           )}
+                                           {fbPwdModal.success && (
+                                              <div className="p-2.5 rounded-lg border border-emerald-500/30 bg-emerald-500/10 text-emerald-500 text-[11px] font-semibold flex items-start gap-2">
+                                                 <CheckCircle2 className="w-3.5 h-3.5 shrink-0 mt-0.5" />
+                                                 <span className="break-words">{fbPwdModal.success}</span>
+                                              </div>
+                                           )}
+                                           {fbPwdModal.mode === 'change' ? (
+                                              isGuestAccount ? (
+                                                 <p className="text-[11px] text-amber-500 font-medium">
+                                                    {t('Llogaria anonime/vizitor nuk ka fjalëkalim Email. Kyçuni ose regjistrohuni me Email/Password.', 'Guest accounts do not have an email password. Sign in with Email/Password.')}
+                                                 </p>
+                                              ) : isGoogleOnly ? (
+                                                 <div className="space-y-2 text-[11px]">
+                                                    <p className={isDark ? "text-zinc-300" : "text-zinc-700"}>
+                                                       {t('Kjo llogari është e lidhur me Google Sign-In. Për të krijuar një fjalëkalim Firebase për këtë email, përdorni tab-in "Krijo / Rivendos me Email".', 'This account uses Google Sign-In. Use "Create / Reset Email" to create a Firebase password for this email.')}
+                                                    </p>
+                                                    <button
+                                                       type="button"
+                                                       onClick={() => setFbPwdModal(prev => ({ ...prev, mode: 'reset', resetEmail: activeEmail, error: '', success: '' }))}
+                                                       className="w-full py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white font-bold text-[11px]"
+                                                    >
+                                                       {t('Kalo te Krijo / Rivendos me Email →', 'Go to Create / Reset Email →')}
+                                                    </button>
+                                                 </div>
+                                              ) : (
+                                                 <form onSubmit={handleFirebaseChangePasswordSubmit} className="space-y-2.5">
+                                                    <div className="relative">
+                                                       <input
+                                                          type={fbPwdModal.showCurrent ? 'text' : 'password'}
+                                                          autoComplete="current-password"
+                                                          value={fbPwdModal.currentPwd}
+                                                          onChange={(e) => setFbPwdModal(prev => ({ ...prev, currentPwd: e.target.value, error: '' }))}
+                                                          placeholder={t('Fjalëkalimi aktual', 'Current password')}
+                                                          className={`w-full pl-3 pr-9 py-1.5 rounded-lg border text-xs font-semibold outline-none focus:border-emerald-500 ${
+                                                             isDark ? "bg-zinc-900 border-zinc-700 text-white" : "bg-zinc-50 border-zinc-300 text-zinc-900"
+                                                          }`}
+                                                       />
+                                                       <button type="button" onClick={() => setFbPwdModal(prev => ({ ...prev, showCurrent: !prev.showCurrent }))} className="absolute right-2 top-1/2 -translate-y-1/2 text-zinc-400 p-1">
+                                                          {fbPwdModal.showCurrent ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+                                                       </button>
+                                                    </div>
+                                                    <div className="relative">
+                                                       <input
+                                                          type={fbPwdModal.showNew ? 'text' : 'password'}
+                                                          autoComplete="new-password"
+                                                          value={fbPwdModal.newPwd}
+                                                          onChange={(e) => setFbPwdModal(prev => ({ ...prev, newPwd: e.target.value, error: '' }))}
+                                                          placeholder={t('Fjalëkalimi i ri (min. 6 karaktere)', 'New password (min. 6 chars)')}
+                                                          className={`w-full pl-3 pr-9 py-1.5 rounded-lg border text-xs font-semibold outline-none focus:border-emerald-500 ${
+                                                             isDark ? "bg-zinc-900 border-zinc-700 text-white" : "bg-zinc-50 border-zinc-300 text-zinc-900"
+                                                          }`}
+                                                       />
+                                                       <button type="button" onClick={() => setFbPwdModal(prev => ({ ...prev, showNew: !prev.showNew }))} className="absolute right-2 top-1/2 -translate-y-1/2 text-zinc-400 p-1">
+                                                          {fbPwdModal.showNew ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+                                                       </button>
+                                                    </div>
+                                                    <div className="relative">
+                                                       <input
+                                                          type={fbPwdModal.showConfirm ? 'text' : 'password'}
+                                                          autoComplete="new-password"
+                                                          value={fbPwdModal.confirmPwd}
+                                                          onChange={(e) => setFbPwdModal(prev => ({ ...prev, confirmPwd: e.target.value, error: '' }))}
+                                                          placeholder={t('Konfirmo fjalëkalimin e ri', 'Confirm new password')}
+                                                          className={`w-full pl-3 pr-9 py-1.5 rounded-lg border text-xs font-semibold outline-none focus:border-emerald-500 ${
+                                                             isDark ? "bg-zinc-900 border-zinc-700 text-white" : "bg-zinc-50 border-zinc-300 text-zinc-900"
+                                                          }`}
+                                                       />
+                                                       <button type="button" onClick={() => setFbPwdModal(prev => ({ ...prev, showConfirm: !prev.showConfirm }))} className="absolute right-2 top-1/2 -translate-y-1/2 text-zinc-400 p-1">
+                                                          {fbPwdModal.showConfirm ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+                                                       </button>
+                                                    </div>
+                                                    <button
+                                                       type="submit"
+                                                       disabled={fbPwdModal.loading}
+                                                       className="w-full py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 disabled:opacity-60 text-white font-bold text-xs flex items-center justify-center gap-1.5 transition-colors"
+                                                    >
+                                                       {fbPwdModal.loading ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Key className="w-3.5 h-3.5" />}
+                                                       {t('Përditëso Password Firebase', 'Update Firebase Password')}
+                                                    </button>
+                                                 </form>
+                                              )
+                                           ) : (
+                                              <form onSubmit={handleFirebaseResetPasswordSubmit} className="space-y-2.5">
+                                                 <p className={`text-[11px] leading-snug ${isDark ? "text-zinc-400" : "text-zinc-600"}`}>
+                                                    {t('Google Firebase do t’ju dërgojë një link të sigurt në këtë email për të krijuar ose rivendosur fjalëkalimin.', 'Google Firebase will send a secure link to this email to create or reset your password.')}
+                                                 </p>
+                                                 <input
+                                                    type="email"
+                                                    required
+                                                    autoComplete="email"
+                                                    value={fbPwdModal.resetEmail}
+                                                    onChange={(e) => setFbPwdModal(prev => ({ ...prev, resetEmail: e.target.value, error: '' }))}
+                                                    placeholder={t('emri@shembull.com', 'name@example.com')}
+                                                    className={`w-full px-3 py-1.5 rounded-lg border text-xs font-semibold outline-none focus:border-blue-500 ${
+                                                       isDark ? "bg-zinc-900 border-zinc-700 text-white" : "bg-zinc-50 border-zinc-300 text-zinc-900"
+                                                    }`}
+                                                 />
+                                                 <button
+                                                    type="submit"
+                                                    disabled={fbPwdModal.loading}
+                                                    className="w-full py-2 rounded-lg bg-blue-600 hover:bg-blue-500 disabled:opacity-60 text-white font-bold text-xs flex items-center justify-center gap-1.5 transition-colors"
+                                                 >
+                                                    {fbPwdModal.loading ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <RefreshCw className="w-3.5 h-3.5" />}
+                                                    {t('Dërgo Linkun në Email', 'Send Link to Email')}
+                                                 </button>
+                                              </form>
+                                           )}
+                                        </div>
+                                     )}
+                                  </div>
+                               );
+                            })()}
                          </div>
                       ) : (
                          <div className="space-y-4 w-full text-left">
@@ -19557,15 +19964,61 @@ const exportChatResponseToPdf = async () => {
                                             : "bg-white border-zinc-300 text-zinc-900 focus:border-emerald-500"
                                       }`}
                                    />
-                                   <div className="flex justify-end mt-1">
+                                   <div className="flex flex-wrap justify-between items-center gap-1 mt-1">
+                                      <button
+                                         type="button"
+                                         onClick={() => fbPwdModal.isOpen ? closeFirebasePasswordModal() : openFirebasePasswordModal('reset', email)}
+                                         className="text-[11px] font-bold text-blue-500 hover:underline flex items-center gap-1 cursor-pointer"
+                                      >
+                                         <Key className="w-3 h-3 shrink-0" />
+                                         {t('Krijo / Rivendos Password me Email', 'Create / Reset Password via Email')}
+                                      </button>
                                       <button
                                          type="button"
                                          onClick={() => openDeviceSecurityVault('firebase')}
                                          className="text-[11px] font-bold text-emerald-500 hover:underline touch-manipulation cursor-pointer"
                                       >
-                                         🔐 {t('Keni harruar fjalëkalimin? (Show View)', 'Forgot password? (Show View)')}
+                                         🔐 {t('Show View', 'Show View')}
                                       </button>
                                    </div>
+                                   {fbPwdModal.isOpen && (
+                                      <div className={`mt-2.5 p-3 rounded-lg border space-y-2 ${isDark ? "bg-zinc-900/80 border-zinc-700" : "bg-white border-zinc-200"}`}>
+                                         <p className={`text-[11px] leading-snug ${isDark ? "text-zinc-400" : "text-zinc-600"}`}>
+                                            {t('Shkruani email-in Firebase për të marrë linkun e krijimit ose rivendosjes së fjalëkalimit.', 'Enter your Firebase email to receive a create/reset password link.')}
+                                         </p>
+                                         {fbPwdModal.error && (
+                                            <div className="p-2 rounded border border-red-500/30 bg-red-500/10 text-red-400 text-[11px] font-semibold break-words">
+                                               {fbPwdModal.error}
+                                            </div>
+                                         )}
+                                         {fbPwdModal.success && (
+                                            <div className="p-2 rounded border border-emerald-500/30 bg-emerald-500/10 text-emerald-500 text-[11px] font-semibold break-words">
+                                               {fbPwdModal.success}
+                                            </div>
+                                         )}
+                                         <div className="flex flex-col sm:flex-row gap-2">
+                                            <input
+                                               type="email"
+                                               autoComplete="email"
+                                               value={fbPwdModal.resetEmail}
+                                               onChange={(e) => setFbPwdModal(prev => ({ ...prev, resetEmail: e.target.value, error: '' }))}
+                                               placeholder={t('emri@shembull.com', 'name@example.com')}
+                                               className={`flex-1 min-w-0 px-2.5 py-1.5 rounded-lg border text-xs font-semibold outline-none focus:border-blue-500 ${
+                                                  isDark ? "bg-zinc-950 border-zinc-700 text-white" : "bg-zinc-50 border-zinc-300 text-zinc-900"
+                                               }`}
+                                            />
+                                            <button
+                                               type="button"
+                                               disabled={fbPwdModal.loading}
+                                               onClick={() => handleFirebaseResetPasswordSubmit()}
+                                               className="px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 disabled:opacity-60 text-white font-bold text-xs flex items-center justify-center gap-1 shrink-0"
+                                            >
+                                               {fbPwdModal.loading ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <RefreshCw className="w-3.5 h-3.5" />}
+                                               {t('Dërgo Link', 'Send Link')}
+                                            </button>
+                                         </div>
+                                      </div>
+                                   )}
                                 </div>
                                 {authError && (
                                    <p className="text-[11px] text-red-500 font-bold break-words">{authError.message}</p>

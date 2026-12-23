@@ -16,9 +16,9 @@ const versionCode = explicitVersionCode && explicitVersionCode > 0 ? explicitVer
 const pkgVersion = (() => {
   try {
     const pkg = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'));
-    return pkg.version || '1.6.6';
+    return pkg.version || '1.6.8';
   } catch {
-    return '1.6.6';
+    return '1.6.8';
   }
 })();
 const versionName = (process.env.ANDROID_VERSION_NAME || '').trim() || `${pkgVersion}.${runNumber}`;
@@ -87,6 +87,39 @@ if (fs.existsSync(manifestPath)) {
   }
   if (!manifest.includes('android:largeHeap=')) {
     manifest = manifest.replace(/<application\b/, '<application android:largeHeap="true"');
+  }
+
+  // Ensure consistent screen support across all Android phone sizes, foldables, and tablets
+  if (!manifest.includes('<supports-screens')) {
+    const supportsScreensBlock = `    <supports-screens
+        android:smallScreens="true"
+        android:normalScreens="true"
+        android:largeScreens="true"
+        android:xlargeScreens="true"
+        android:anyDensity="true" />`;
+    manifest = manifest.replace(
+      /(<manifest\b[^>]*>)/,
+      `$1\n${supportsScreensBlock}`
+    );
+  }
+
+  // Ensure MainActivity resizes cleanly for software keyboards and split-screen/foldables
+  if (!manifest.includes('android:windowSoftInputMode=')) {
+    manifest = manifest.replace(
+      /(<activity\b[^>]*android:name="[^"]*MainActivity")/,
+      `$1\n            android:windowSoftInputMode="adjustResize"`
+    );
+  } else {
+    manifest = manifest.replace(
+      /android:windowSoftInputMode="[^"]*"/,
+      'android:windowSoftInputMode="adjustResize"'
+    );
+  }
+  if (!manifest.includes('android:resizeableActivity=')) {
+    manifest = manifest.replace(
+      /(<activity\b[^>]*android:name="[^"]*MainActivity")/,
+      `$1\n            android:resizeableActivity="true"`
+    );
   }
 
   // Android 11+ (API 30+) package visibility queries so local OEM calendar apps can be resolved without broad QUERY_ALL_PACKAGES
@@ -205,7 +238,11 @@ public class MainActivity extends BridgeActivity {
         View rootView = findViewById(android.R.id.content);
         if (rootView != null) {
             ViewCompat.setOnApplyWindowInsetsListener(rootView, (v, windowInsets) -> {
-                Insets bars = windowInsets.getInsets(WindowInsetsCompat.Type.systemBars() | WindowInsetsCompat.Type.ime());
+                Insets bars = windowInsets.getInsets(
+                    WindowInsetsCompat.Type.systemBars()
+                    | WindowInsetsCompat.Type.displayCutout()
+                    | WindowInsetsCompat.Type.ime()
+                );
                 v.setPadding(bars.left, bars.top, bars.right, bars.bottom);
                 return WindowInsetsCompat.CONSUMED;
             });
@@ -219,6 +256,9 @@ public class MainActivity extends BridgeActivity {
             settings.setAllowFileAccess(true);
             settings.setAllowContentAccess(true);
             settings.setMediaPlaybackRequiresUserGesture(false);
+            settings.setTextZoom(100);
+            settings.setUseWideViewPort(true);
+            settings.setLoadWithOverviewMode(true);
             webView.addJavascriptInterface(new NB3DeviceBridge(this, webView), "NB3Device");
         }
     }

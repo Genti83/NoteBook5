@@ -15,7 +15,10 @@ import {
   setPersistence,
   browserLocalPersistence,
   signInAnonymously,
-  sendPasswordResetEmail
+  sendPasswordResetEmail,
+  updatePassword,
+  reauthenticateWithCredential,
+  EmailAuthProvider
 } from 'firebase/auth';
 import { Capacitor } from '@capacitor/core';
 
@@ -233,12 +236,59 @@ export function useFirebase() {
   };
 
   const resetPassword = async (email: string) => {
+    const cleanEmail = (email || '').trim();
+    if (!cleanEmail || !cleanEmail.includes('@')) {
+      const err: any = new Error('Invalid email address');
+      err.code = 'auth/invalid-email';
+      throw err;
+    }
     try {
-      addDebugLog('Starting Password Reset for: ' + email);
-      await sendPasswordResetEmail(auth, email);
+      addDebugLog('Starting Password Reset request');
+      await sendPasswordResetEmail(auth, cleanEmail);
       addDebugLog('Password Reset Email Sent successfully');
     } catch(err: any) {
-      addDebugLog('Password Reset Failed: ' + err.message + ' (code: ' + err.code + ')');
+      addDebugLog('Password Reset Failed: ' + (err.code || err.message));
+      throw err;
+    }
+  };
+
+  const changePassword = async (currentPassword: string, newPassword: string) => {
+    const currentUser = auth.currentUser;
+    if (!currentUser) {
+      const err: any = new Error('No active Firebase session');
+      err.code = 'auth/requires-recent-login';
+      throw err;
+    }
+    const emailAddr = currentUser.email || '';
+    if (currentUser.isAnonymous || emailAddr.endsWith('@quicklogin.local')) {
+      const err: any = new Error('Anonymous/Guest accounts cannot change password');
+      err.code = 'auth/guest-account';
+      throw err;
+    }
+    const hasPasswordProvider = (currentUser.providerData || []).some(
+      (p) => p?.providerId === 'password'
+    );
+    if (!hasPasswordProvider || !emailAddr) {
+      const err: any = new Error('Account does not have Email/Password sign-in enabled');
+      err.code = 'auth/no-password-provider';
+      throw err;
+    }
+    if (!newPassword || newPassword.length < 6) {
+      const err: any = new Error('Password must be at least 6 characters');
+      err.code = 'auth/weak-password';
+      throw err;
+    }
+    try {
+      addDebugLog('Starting Firebase password change');
+      const cred = EmailAuthProvider.credential(emailAddr, currentPassword);
+      await reauthenticateWithCredential(currentUser, cred);
+      await updatePassword(currentUser, newPassword);
+      if (localStorage.getItem('grid_notepad_saved_pwd') !== null) {
+        localStorage.setItem('grid_notepad_saved_pwd', newPassword);
+      }
+      addDebugLog('Firebase password updated successfully');
+    } catch (err: any) {
+      addDebugLog('Firebase password change failed: ' + (err.code || 'unknown'));
       throw err;
     }
   };
@@ -251,6 +301,7 @@ export function useFirebase() {
     registerWithEmail,
     loginAnonymously,
     logout,
-    resetPassword
+    resetPassword,
+    changePassword
   };
 }
