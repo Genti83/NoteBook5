@@ -22,7 +22,7 @@ on:
         default: true
         type: boolean
       version_name:
-        description: 'Version Name opsional (psh 1.6.8)'
+        description: 'Version Name opsional (psh 1.6.9)'
         required: false
         type: string
       gemini_api_key:
@@ -349,7 +349,7 @@ jobs:
           fi
           echo "=== PËRMBAJTJA E DIREKTORISË ARTIFACTS ==="
           ls -lh artifacts/ || echo "Direktoria artifacts është bosh!"
-          echo "## NoteBook3 v1.6.8 Android Build Artifacts" >> "$GITHUB_STEP_SUMMARY"
+          echo "## NoteBook3 v1.6.9 Android Build Artifacts" >> "$GITHUB_STEP_SUMMARY"
           echo "" >> "$GITHUB_STEP_SUMMARY"
           echo "- **Direct Update APK Signing SHA-1:** \`${APK_DIRECT_SHA1:-N/A}\` (Keep using \`NoteBook3-release-installable.apk\` for in-place updates without uninstalling)." >> "$GITHUB_STEP_SUMMARY"
           echo "" >> "$GITHUB_STEP_SUMMARY"
@@ -393,8 +393,8 @@ jobs:
 
           if [ -n "$FILES_TO_UPLOAD" ]; then
             gh release create latest-apk \
-              --title "NoteBook3 v1.6.8 - Signed Play Store AAB & Direct-Update APK" \
-              --notes "Versioni i ri v1.6.8 i NoteBook3 (com.notebook3.app): Struktura e krijimit/ndryshimit/rivendosjes së fjalëkalimit Firebase u vendos pastër te Settings / Backup / Firebase pa prekur pamjen e Cloud Firebase & GitHub Gist; përmirësuar rakordimi për të gjitha ekranet Android (supports-screens, displayCutout/notch insets, adjustResize për tastierën, setTextZoom(100) për madhësi identike të butonave dhe tekstit në çdo telefon); update direkt mbi versionin ekzistues (NoteBook3-release-installable.apk) pa çinstaluar dhe pa humbur dokumentet + AAB i nënshkruar për Play Store (SHA-1: ${APK_DIRECT_SHA1:-N/A})." \
+              --title "NoteBook3 v1.6.9 - Signed Play Store AAB & Direct-Update APK" \
+              --notes "Versioni i ri v1.6.9 i NoteBook3 (com.notebook3.app): Përditësuar plotësisht rikthimi i Etiketave Online (Labels) nga Cloud Firebase dhe GitHub Gist në NoteBook 3 manual (ruan nënvizimet e etiketave, etiketon automatikisht listat përkatëse lokale pa prishur tekstin/strukturën, mbështet rikthimin e një etikete të vetme ose të gjitha etiketave me rifreskim automatik dhe ruan gjendjen e nënvizimit edhe pas rikthimit nga Koshi); update direkt mbi versionin ekzistues (NoteBook3-release-installable.apk) pa çinstaluar dhe pa humbur dokumentet + AAB i nënshkruar për Play Store (SHA-1: ${APK_DIRECT_SHA1:-N/A})." \
               --prerelease \
               $FILES_TO_UPLOAD || echo "Gabim gjatë krijimit të release, po vazhdojmë..."
           else

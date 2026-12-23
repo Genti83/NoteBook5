@@ -1028,7 +1028,7 @@ const verifyPermission = async (fileHandle: any, readWrite: boolean) => {
   }
   return false;
 };
-const APP_VERSION = '1.6.8';
+const APP_VERSION = '1.6.9';
 
 const compareSemver = (remoteRaw: string, currentRaw: string): number => {
   const parse = (v: string) =>
@@ -1072,6 +1072,14 @@ export function Notepad() {
   const [onlineNotesColor, setOnlineNotesColor] = React.useState<string>('default');
   const [onlineCustomLabels, setOnlineCustomLabels] = React.useState<string[]>([]);
   const [onlineLabelHighlights, setOnlineLabelHighlights] = React.useState<Record<string, boolean>>({});
+  const onlineCustomLabelsRef = React.useRef<string[]>([]);
+  const onlineLabelHighlightsRef = React.useRef<Record<string, boolean>>({});
+  React.useEffect(() => {
+    onlineCustomLabelsRef.current = onlineCustomLabels;
+  }, [onlineCustomLabels]);
+  React.useEffect(() => {
+    onlineLabelHighlightsRef.current = onlineLabelHighlights;
+  }, [onlineLabelHighlights]);
   const [onlineTrashItems, setOnlineTrashItems] = React.useState<TrashItem[]>([]);
   const [selectedTrashIds, setSelectedTrashIds] = React.useState<string[]>([]);
   const [trashSearchQuery, setTrashSearchQuery] = React.useState<string>('');
@@ -1294,12 +1302,19 @@ export function Notepad() {
       const restoredDocs = await restoreDocsOmittedMedia(parsed.documents);
       const idToken = auth.currentUser ? await auth.currentUser.getIdToken(true).catch(() => null) : null;
       const finalDocs = await hydrateServerMediaRefs(restoredDocs, idToken);
+      const hydratedLabels = mergeAllLabels(Array.isArray(parsed.customLabels) ? parsed.customLabels : [], [], finalDocs);
+      const hydratedHighlights: Record<string, boolean> = {};
+      if (parsed.labelHighlights && typeof parsed.labelHighlights === 'object') {
+        Object.entries(parsed.labelHighlights).forEach(([k, v]) => {
+          if (v) hydratedHighlights[String(k)] = true;
+        });
+      }
       const hydratedContent = JSON.stringify({
         documents: finalDocs,
         blueText: parsed.blueText || '',
         secretList: Array.isArray(parsed.secretList) ? parsed.secretList : [],
-        customLabels: mergeAllLabels(Array.isArray(parsed.customLabels) ? parsed.customLabels : [], [], finalDocs),
-        labelHighlights: parsed.labelHighlights && typeof parsed.labelHighlights === 'object' ? parsed.labelHighlights : {},
+        customLabels: hydratedLabels,
+        labelHighlights: hydratedHighlights,
         trashItems: sanitizeTrashItems(Array.isArray(parsed.trashItems) ? parsed.trashItems : []),
         notesColor: parsed.notesColor || 'default',
         textColorMode: parsed.textColorMode || textColorMode,
@@ -1309,15 +1324,17 @@ export function Notepad() {
       gistViewerContentRef.current = hydratedContent;
       setOnlineBlueText(parsed.blueText || '');
       setOnlineSecretList(Array.isArray(parsed.secretList) ? parsed.secretList : []);
-      setOnlineCustomLabels(mergeAllLabels(Array.isArray(parsed.customLabels) ? parsed.customLabels : [], [], finalDocs));
-      setOnlineLabelHighlights(parsed.labelHighlights && typeof parsed.labelHighlights === 'object' ? parsed.labelHighlights : {});
+      setOnlineCustomLabels(hydratedLabels);
+      setOnlineLabelHighlights(hydratedHighlights);
       setOnlineTrashItems(sanitizeTrashItems(Array.isArray(parsed.trashItems) ? parsed.trashItems : []));
       setOnlineNotesColor(parsed.notesColor || 'default');
       if (openModal) {
         setGistViewerModal(true);
       }
+      return { documents: finalDocs, customLabels: hydratedLabels, labelHighlights: hydratedHighlights };
     } catch (err: any) {
       showToast(err.message);
+      return null;
     }
   };
   // Remaining states and handlers from full app scope
@@ -1609,6 +1626,7 @@ export function Notepad() {
       setOnlineBlueText('');
       setOnlineSecretList([]);
       setOnlineCustomLabels([]);
+      setOnlineLabelHighlights({});
       setOnlineTrashItems([]);
       setOnlineNotesColor('default');
       return;
@@ -1891,11 +1909,16 @@ export function Notepad() {
           let restoredNotesColor = latestNotesColorRef.current;
           let restoredTextColor = latestTextColorModeRef.current;
 
+          let hasGistDocsArray = false;
           if (Array.isArray(parsedData)) {
             parsedDocs = parsedData;
+            hasGistDocsArray = true;
             restoredLabels = mergeAllLabels([], [], parsedDocs);
-          } else if (parsedData && parsedData.documents) {
-            parsedDocs = parsedData.documents;
+          } else if (parsedData && typeof parsedData === 'object' && (Array.isArray(parsedData.documents) || Array.isArray(parsedData.customLabels) || (parsedData.labelHighlights && typeof parsedData.labelHighlights === 'object'))) {
+            if (Array.isArray(parsedData.documents)) {
+              parsedDocs = parsedData.documents;
+              hasGistDocsArray = true;
+            }
             if (parsedData.blueText !== undefined) {
               restoredBlue = parsedData.blueText;
               setOnlineBlueText(parsedData.blueText);
@@ -1910,13 +1933,14 @@ export function Notepad() {
               latestSecretListRef.current = parsedData.secretList;
               localStorage.setItem('grid_notepad_secret_list', JSON.stringify(parsedData.secretList));
             }
-            restoredLabels = mergeAllLabels(Array.isArray(parsedData.customLabels) ? parsedData.customLabels : [], [], parsedDocs);
+            restoredLabels = mergeAllLabels(Array.isArray(parsedData.customLabels) ? parsedData.customLabels : [], [], hasGistDocsArray ? parsedDocs : (latestDocsRef.current || []));
             setOnlineCustomLabels(restoredLabels);
             setCustomLabels(restoredLabels);
             latestCustomLabelsRef.current = restoredLabels;
             localStorage.setItem('customLabels', JSON.stringify(restoredLabels));
             if (parsedData.labelHighlights && typeof parsedData.labelHighlights === 'object') {
               const cleanHighlights: Record<string, boolean> = {};
+              Object.entries(latestLabelHighlightsRef.current || {}).forEach(([k, v]) => { if (v) cleanHighlights[String(k)] = true; });
               Object.entries(parsedData.labelHighlights).forEach(([k, v]) => { if (v) cleanHighlights[String(k)] = true; });
               setOnlineLabelHighlights(cleanHighlights);
               setLabelHighlights(cleanHighlights);
@@ -1966,13 +1990,17 @@ export function Notepad() {
               localStorage.setItem('grid_notepad_settings_updated_at', parsedData.settingsUpdatedAt);
             }
           }
-          // Preserve any local >1.5MB audio/image blobs if Gist backup omitted oversized media
-          parsedDocs = await restoreDocsOmittedMedia(Array.isArray(parsedDocs) ? parsedDocs : []);
-          setDocuments(parsedDocs);
-          latestDocsRef.current = parsedDocs;
-          setCloudDocs(parsedDocs);
-          cloudDocsRef.current = parsedDocs;
-          saveDocsLocalSafe(parsedDocs);
+          if (hasGistDocsArray) {
+            // Preserve any local >1.5MB audio/image blobs if Gist backup omitted oversized media
+            parsedDocs = await restoreDocsOmittedMedia(Array.isArray(parsedDocs) ? parsedDocs : []);
+            setDocuments(parsedDocs);
+            latestDocsRef.current = parsedDocs;
+            setCloudDocs(parsedDocs);
+            cloudDocsRef.current = parsedDocs;
+            saveDocsLocalSafe(parsedDocs);
+          } else {
+            parsedDocs = latestDocsRef.current || [];
+          }
           if (activeDocIdRef.current) {
              const curr = parsedDocs.find((d: any) => d.id === activeDocIdRef.current);
              if (curr) {
@@ -3573,13 +3601,13 @@ export function Notepad() {
       tags: []
     };
   };
-  const buildTrashFromLabel = (labelName: string, docIds: string[] = []): TrashItem => ({
+  const buildTrashFromLabel = (labelName: string, docIds: string[] = [], wasUnderlined = false): TrashItem => ({
     id: `trash-label-${encodeURIComponent(labelName)}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
     type: 'label',
     originalId: labelName,
     title: `#${labelName}`,
     deletedAt: new Date().toISOString(),
-    data: { name: labelName, docIds },
+    data: { name: labelName, docIds, wasUnderlined },
     rowCount: docIds.length,
     tags: [labelName]
   });
@@ -6932,6 +6960,13 @@ const exportChatResponseToPdf = async () => {
            latestCustomLabelsRef.current = nextLabels;
            localStorage.setItem('customLabels', JSON.stringify(nextLabels));
            setOnlineCustomLabels(nextLabels);
+           if (item.data?.wasUnderlined) {
+              const restoredHl: Record<string, boolean> = { ...(latestLabelHighlightsRef.current || {}), [lblName]: true };
+              setLabelHighlights(restoredHl);
+              latestLabelHighlightsRef.current = restoredHl;
+              setOnlineLabelHighlights(restoredHl);
+              localStorage.setItem('grid_notepad_label_highlights', JSON.stringify(restoredHl));
+           }
         }
      }
 
@@ -7451,6 +7486,10 @@ const exportChatResponseToPdf = async () => {
 
     if (mergedRemoteDocs.length > 0 || mergedSettings) {
       let restoredLabelsAccum: string[] = [];
+      let restoredHighlightsAccum: Record<string, boolean> = {};
+      Object.entries(latestLabelHighlightsRef.current || {}).forEach(([k, v]) => {
+         if (v) restoredHighlightsAccum[String(k)] = true;
+      });
       let restoredTrashAccum: TrashItem[] = [];
       let restoredSecretsCount = 0;
 
@@ -7471,6 +7510,11 @@ const exportChatResponseToPdf = async () => {
          }
          if (Array.isArray(s.customLabels)) {
             restoredLabelsAccum = mergeAllLabels(restoredLabelsAccum, s.customLabels, mergedRemoteDocs);
+         }
+         if (s.labelHighlights && typeof s.labelHighlights === 'object') {
+            Object.entries(s.labelHighlights).forEach(([k, v]) => {
+               if (v) restoredHighlightsAccum[String(k)] = true;
+            });
          }
          if (Array.isArray(s.trashItems)) {
             restoredTrashAccum = mergeTrashItems(restoredTrashAccum, s.trashItems, getPendingTrashDeletes());
@@ -7516,6 +7560,10 @@ const exportChatResponseToPdf = async () => {
       setOnlineCustomLabels(finalRestoredLabels);
       latestCustomLabelsRef.current = finalRestoredLabels;
       localStorage.setItem('customLabels', JSON.stringify(finalRestoredLabels));
+      setLabelHighlights(restoredHighlightsAccum);
+      setOnlineLabelHighlights(restoredHighlightsAccum);
+      latestLabelHighlightsRef.current = restoredHighlightsAccum;
+      localStorage.setItem('grid_notepad_label_highlights', JSON.stringify(restoredHighlightsAccum));
       const finalRestoredTrash = sanitizeTrashItems(restoredTrashAccum);
       setTrashItems(finalRestoredTrash);
       setOnlineTrashItems(finalRestoredTrash);
@@ -7622,7 +7670,9 @@ const exportChatResponseToPdf = async () => {
        setOnlineSecretList(Array.isArray(pickedSettings.secretList) ? pickedSettings.secretList : (serverJson?.secretList || []));
        const rawServerLabels = Array.isArray(serverJson?.customLabels) ? serverJson.customLabels : [];
        const rawFsLabels = Array.isArray(fsRemote.settings?.customLabels) ? fsRemote.settings.customLabels : [];
-       setOnlineCustomLabels(mergeAllLabels(rawFsLabels, rawServerLabels, mergedOnlineDocs));
+       const mergedOnlineLabels = mergeAllLabels(rawFsLabels, rawServerLabels, mergedOnlineDocs);
+       setOnlineCustomLabels(mergedOnlineLabels);
+       onlineCustomLabelsRef.current = mergedOnlineLabels;
        const mergedHl: Record<string, boolean> = {};
        const addHl = (obj: any) => {
           if (obj && typeof obj === 'object') {
@@ -7632,6 +7682,7 @@ const exportChatResponseToPdf = async () => {
        addHl(serverJson?.labelHighlights);
        addHl(fsRemote.settings?.labelHighlights);
        setOnlineLabelHighlights(mergedHl);
+       onlineLabelHighlightsRef.current = mergedHl;
        const serverTrash = Array.isArray(serverJson?.trashItems) ? serverJson.trashItems : [];
        const fsTrash = Array.isArray(fsRemote.settings?.trashItems) ? fsRemote.settings.trashItems : [];
        const mergedOnlineTrash = mergeTrashItems(fsTrash, serverTrash, getPendingTrashDeletes());
@@ -7640,8 +7691,11 @@ const exportChatResponseToPdf = async () => {
     } else {
        setOnlineBlueText('');
        setOnlineSecretList([]);
-       setOnlineCustomLabels(mergeAllLabels([], [], mergedOnlineDocs));
+       const fallbackOnlineLabels = mergeAllLabels([], [], mergedOnlineDocs);
+       setOnlineCustomLabels(fallbackOnlineLabels);
+       onlineCustomLabelsRef.current = fallbackOnlineLabels;
        setOnlineLabelHighlights({});
+       onlineLabelHighlightsRef.current = {};
        setOnlineTrashItems(latestTrashItemsRef.current);
        setOnlineNotesColor('default');
     }
@@ -13551,7 +13605,14 @@ const exportChatResponseToPdf = async () => {
            updatedDocs = [doc, ...documents];
         }
         setDocuments(updatedDocs);
+        latestDocsRef.current = updatedDocs;
         saveDocsLocalSafe(updatedDocs);
+        if (Array.isArray(doc.tags) && doc.tags.length > 0) {
+           const nextLocalLabels = mergeAllLabels(latestCustomLabelsRef.current, doc.tags, updatedDocs);
+           setCustomLabels(nextLocalLabels);
+           latestCustomLabelsRef.current = nextLocalLabels;
+           localStorage.setItem('customLabels', JSON.stringify(nextLocalLabels));
+        }
         openDocument(doc);
         setOnlineView(null);
         showToast(t(`⚡ U hap lista "${doc.title || 'I paemërtuar'}" në NoteBook 3!`, `⚡ Opened list "${doc.title || 'Untitled'}" in NoteBook 3!`));
@@ -15194,30 +15255,103 @@ const exportChatResponseToPdf = async () => {
                                  <Upload className="w-3.5 h-3.5" /> {t('Ngarko Etiketat Lokale', 'Upload Local Labels')}
                               </button>
                               <button
-                                 onClick={() => {
-                                    const mergedLocalLabels = mergeAllLabels(latestCustomLabelsRef.current, allOnlineLabels, docsList);
-                                    const mergedLocalHl: Record<string, boolean> = { ...(latestLabelHighlightsRef.current || {}) };
-                                    Object.entries(onlineLabelHighlights || {}).forEach(([k, v]) => {
-                                       if (v) mergedLocalHl[String(k)] = true;
-                                    });
-                                    const updatedDocs = documents.map(d => {
-                                       const matchOnline = docsList.find(od => od.id === d.id);
-                                       if (matchOnline && Array.isArray(matchOnline.tags) && matchOnline.tags.length > 0) {
-                                          const combinedTags = Array.from(new Set([...(d.tags || []), ...matchOnline.tags]));
-                                          return { ...d, tags: combinedTags };
+                                 onClick={async () => {
+                                    const sourceName = isGist ? 'GitHub Gist' : 'Firebase Cloud';
+                                    let sourceDocs = docsList;
+                                    let sourceLabels = allOnlineLabels;
+                                    let sourceHighlights: Record<string, boolean> = { ...(onlineLabelHighlights || {}) };
+
+                                    // If online state is empty or stale, try fetching fresh data from the active online source first
+                                    if (sourceLabels.length === 0) {
+                                       if (isGist) {
+                                          const activeGId = (gistId || localStorage.getItem('grid_notepad_gist_id') || '').trim();
+                                          const activeToken = (gistToken || localStorage.getItem('grid_notepad_gist_token') || '').trim();
+                                          if (activeGId && activeToken) {
+                                             const fetchedGist = await viewGistContent(activeGId, false, activeToken);
+                                             if (fetchedGist) {
+                                                sourceDocs = Array.isArray(fetchedGist.documents) ? fetchedGist.documents : sourceDocs;
+                                                sourceLabels = mergeAllLabels(fetchedGist.customLabels || [], [], sourceDocs);
+                                                sourceHighlights = { ...(fetchedGist.labelHighlights || {}) };
+                                             }
+                                          }
+                                       } else if (user) {
+                                          const fetchedDocs = await fetchCloudDocsOnly(true);
+                                          if (Array.isArray(fetchedDocs)) {
+                                             sourceDocs = fetchedDocs;
+                                             sourceLabels = mergeAllLabels(onlineCustomLabelsRef.current || [], [], sourceDocs);
+                                             sourceHighlights = { ...(onlineLabelHighlightsRef.current || {}) };
+                                          }
                                        }
-                                       return d;
+                                    }
+
+                                    const currentLocalDocs = latestDocsRef.current.length > 0 ? latestDocsRef.current : documents;
+                                    const labelsToRestore = onlineSelectedLabel ? [onlineSelectedLabel] : sourceLabels;
+                                    if (labelsToRestore.length === 0) {
+                                       showToast(t(
+                                          `Nuk u gjet asnjë etiketë në ${sourceName} për t'u rikthyer.`,
+                                          `No labels found in ${sourceName} to restore.`
+                                       ));
+                                       return;
+                                    }
+
+                                    const mergedLocalLabels = mergeAllLabels(latestCustomLabelsRef.current, labelsToRestore, []);
+                                    const mergedLocalHl: Record<string, boolean> = { ...(latestLabelHighlightsRef.current || {}) };
+                                    if (onlineSelectedLabel) {
+                                       if (sourceHighlights[onlineSelectedLabel]) {
+                                          mergedLocalHl[onlineSelectedLabel] = true;
+                                       }
+                                    } else {
+                                       Object.entries(sourceHighlights).forEach(([k, v]) => {
+                                          if (v) mergedLocalHl[String(k)] = true;
+                                       });
+                                    }
+
+                                    let updatedDocsCount = 0;
+                                    const updatedDocs = currentLocalDocs.map(d => {
+                                       const matchOnline = sourceDocs.find(od => od.id === d.id);
+                                       if (!matchOnline || !Array.isArray(matchOnline.tags) || matchOnline.tags.length === 0) {
+                                          return d;
+                                       }
+                                       const relevantTags = onlineSelectedLabel
+                                          ? matchOnline.tags.filter(tg => tg === onlineSelectedLabel)
+                                          : matchOnline.tags;
+                                       if (relevantTags.length === 0) return d;
+                                       const prevTags = Array.isArray(d.tags) ? d.tags : [];
+                                       const combinedTags = Array.from(new Set([...prevTags, ...relevantTags]));
+                                       if (combinedTags.length === prevTags.length) return d;
+                                       updatedDocsCount += 1;
+                                       return { ...d, tags: combinedTags };
                                     });
-                                    setDocuments(updatedDocs);
-                                    latestDocsRef.current = updatedDocs;
-                                    saveDocsLocalSafe(updatedDocs);
-                                    setCustomLabels(mergedLocalLabels);
-                                    latestCustomLabelsRef.current = mergedLocalLabels;
-                                    localStorage.setItem('customLabels', JSON.stringify(mergedLocalLabels));
+
+                                    const finalLocalLabels = mergeAllLabels(mergedLocalLabels, [], updatedDocs);
+                                    if (updatedDocsCount > 0) {
+                                       setDocuments(updatedDocs);
+                                       latestDocsRef.current = updatedDocs;
+                                       saveDocsLocalSafe(updatedDocs);
+                                       if (activeDocIdRef.current) {
+                                          const activeUpdated = updatedDocs.find(d => d.id === activeDocIdRef.current);
+                                          if (activeUpdated && Array.isArray(activeUpdated.tags)) {
+                                             setActiveTags(activeUpdated.tags);
+                                          }
+                                       }
+                                    }
+                                    setCustomLabels(finalLocalLabels);
+                                    latestCustomLabelsRef.current = finalLocalLabels;
+                                    localStorage.setItem('customLabels', JSON.stringify(finalLocalLabels));
                                     setLabelHighlights(mergedLocalHl);
                                     latestLabelHighlightsRef.current = mergedLocalHl;
                                     localStorage.setItem('grid_notepad_label_highlights', JSON.stringify(mergedLocalHl));
-                                    showToast(t(`⚡ U rikthyen ${allOnlineLabels.length} etiketa në NoteBook 3!`, `⚡ Restored ${allOnlineLabels.length} labels to NoteBook 3!`));
+                                    if (onlineSelectedLabel) {
+                                       showToast(t(
+                                          `⚡ Etiketa "#${onlineSelectedLabel}" u rikthye në NoteBook 3 nga ${sourceName}${updatedDocsCount > 0 ? ` (+${updatedDocsCount} lista)` : ''}!`,
+                                          `⚡ Label "#${onlineSelectedLabel}" restored to NoteBook 3 from ${sourceName}${updatedDocsCount > 0 ? ` (+${updatedDocsCount} lists)` : ''}!`
+                                       ));
+                                    } else {
+                                       showToast(t(
+                                          `⚡ U rikthyen ${labelsToRestore.length} etiketa nga ${sourceName} në NoteBook 3${updatedDocsCount > 0 ? ` (+${updatedDocsCount} lista të etiketuara)` : ''}!`,
+                                          `⚡ Restored ${labelsToRestore.length} labels from ${sourceName} to NoteBook 3${updatedDocsCount > 0 ? ` (+${updatedDocsCount} tagged lists)` : ''}!`
+                                       ));
+                                    }
                                  }}
                                  className="px-3 py-1.5 bg-orange-600 hover:bg-orange-500 text-white text-xs font-bold rounded-lg transition-all active:scale-95 flex items-center gap-1 shadow-sm"
                               >
@@ -15362,7 +15496,7 @@ const exportChatResponseToPdf = async () => {
                                                 onClick={async (e) => {
                                                    e.stopPropagation();
                                                    const matchingDocIds = docsList.filter(d => (d.tags || []).includes(lbl)).map(d => d.id);
-                                                   const nextTrash = appendItemsToTrashState([buildTrashFromLabel(lbl, matchingDocIds)]);
+                                                   const nextTrash = appendItemsToTrashState([buildTrashFromLabel(lbl, matchingDocIds, Boolean(onlineLabelHighlights?.[lbl]))]);
                                                    const nextLabels = allOnlineLabels.filter(item => item !== lbl);
                                                    const nextHl: Record<string, boolean> = { ...(onlineLabelHighlights || {}) };
                                                    delete nextHl[lbl];
